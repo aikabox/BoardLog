@@ -56,7 +56,7 @@ data class MatchDetail(
   val participants: List<MatchParticipantDetail>,
 )
 
-data class PlayerSummary(val id: Long, val name: String)
+data class PlayerSummary(val id: Long, val name: String, val colorHex: String? = null)
 
 data class GameSummary(val id: Long, val name: String)
 
@@ -73,6 +73,7 @@ data class EveningSummary(
 data class PlayerStats(
   val playerId: Long,
   val playerName: String,
+  val colorHex: String? = null,
   val matchesPlayed: Int,
   val wins: Int,
   val winRatePercent: Double,
@@ -108,9 +109,9 @@ data class HeadToHeadStats(
 enum class TrophyType {
   CECCHINO,
   SFIGATO,
+  MVP,
   GAME_GOAT,
   SEMPRE_AL_TAVOLO,
-  ESPLORATORE,
   SOPRA_LA_MEDIA,
 }
 

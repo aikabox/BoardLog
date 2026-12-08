@@ -135,6 +135,14 @@ class BoardLogEngineTest {
     assertEquals(2, s001.mvpWins)
     assertEquals(null, s002.mvpName)
     assertEquals(null, s003.mvpName)
+
+    // MVP Trophy awarded to Mario (1 evening MVP), and Esploratore trophy removed
+    val mvpAward = trophies.firstOrNull { it.type == TrophyType.MVP }
+    assertTrue(mvpAward != null)
+    assertEquals("👑", mvpAward!!.emoji)
+    assertEquals(listOf("Mario"), mvpAward.playerNames)
+    assertEquals("1 serata MVP", mvpAward.metricText)
+    assertFalse(trophies.any { it.title == "Esploratore" })
   }
 
   @Test

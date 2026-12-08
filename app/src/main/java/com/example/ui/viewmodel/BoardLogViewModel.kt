@@ -430,6 +430,19 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  fun updatePlayerColor(playerId: Long, colorHex: String?) {
+    viewModelScope.launch {
+      repository
+        .updatePlayerColor(playerId, colorHex)
+        .onSuccess {
+          transient.update { it.copy(snackbarMessage = "Colore giocatore aggiornato") }
+        }
+        .onFailure { err ->
+          transient.update { it.copy(errorMessage = err.localizedMessage ?: "Errore colore") }
+        }
+    }
+  }
+
   fun nextMatchCodePreview(existingMatchCodes: List<String>): String {
     return CodeFormatter.nextCode(existingMatchCodes, defaultPrefix = "P", defaultWidth = 4)
   }

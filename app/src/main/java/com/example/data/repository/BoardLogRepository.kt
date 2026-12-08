@@ -39,7 +39,7 @@ class BoardLogRepository(
     dao.observeGames().map { list -> list.map { GameSummary(it.id, it.name) } }
 
   val playersFlow: Flow<List<PlayerSummary>> =
-    dao.observePlayers().map { list -> list.map { PlayerSummary(it.id, it.name) } }
+    dao.observePlayers().map { list -> list.map { PlayerSummary(it.id, it.name, it.colorHex) } }
 
   val matchesFlow: Flow<List<MatchDetail>> =
     combine(
@@ -206,11 +206,11 @@ class BoardLogRepository(
       val existing =
         dao.getAllPlayersOnce().firstOrNull { it.name.equals(name, ignoreCase = true) }
       if (existing != null) {
-        return@withContext Result.success(PlayerSummary(existing.id, existing.name))
+        return@withContext Result.success(PlayerSummary(existing.id, existing.name, existing.colorHex))
       }
       return@withContext try {
         val id = dao.insertPlayer(PlayerEntity(name = name))
-        Result.success(PlayerSummary(id, name))
+        Result.success(PlayerSummary(id, name, null))
       } catch (e: Exception) {
         Result.failure(e)
       }
@@ -233,6 +233,16 @@ class BoardLogRepository(
       }
       return@withContext try {
         dao.updatePlayerName(playerId, newName)
+        Result.success(Unit)
+      } catch (e: Exception) {
+        Result.failure(e)
+      }
+    }
+
+  suspend fun updatePlayerColor(playerId: Long, colorHex: String?): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      try {
+        dao.updatePlayerColor(playerId, colorHex)
         Result.success(Unit)
       } catch (e: Exception) {
         Result.failure(e)
@@ -279,7 +289,7 @@ class BoardLogRepository(
       )
     }
 
-    val playerSummaries = playersMap.values.map { PlayerSummary(it.id, it.name) }
+    val playerSummaries = playersMap.values.map { PlayerSummary(it.id, it.name, it.colorHex) }
     val stats = StatsEngine.computePlayerStats(playerSummaries, matchDetails)
 
     val buffer = ByteArrayOutputStream()

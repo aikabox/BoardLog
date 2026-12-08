@@ -372,6 +372,7 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
                       onRenameGame = { id, name -> viewModel.renameGame(id, name) },
                       onAddPlayer = { viewModel.addPlayer(it) },
                       onRenamePlayer = { id, name -> viewModel.renamePlayer(id, name) },
+                      onUpdatePlayerColor = { id, hex -> viewModel.updatePlayerColor(id, hex) },
                     )
                   }
                   composable(Routes.SETTINGS) {

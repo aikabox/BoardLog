@@ -72,6 +72,9 @@ interface BoardLogDao {
   @Query("UPDATE players SET name = :newName WHERE id = :playerId")
   suspend fun updatePlayerName(playerId: Long, newName: String)
 
+  @Query("UPDATE players SET colorHex = :colorHex WHERE id = :playerId")
+  suspend fun updatePlayerColor(playerId: Long, colorHex: String?)
+
   @Query("DELETE FROM match_entries")
   suspend fun clearMatchEntries()
 
@@ -86,6 +89,9 @@ interface BoardLogDao {
 
   @Transaction
   suspend fun replaceAllFromImport(parsedMatches: List<ParsedMatchGroup>) {
+    val existingColorsByName =
+      getAllPlayersOnce().associate { it.name.trim().lowercase(Locale.ROOT) to it.colorHex }
+
     clearMatchEntries()
     clearMatches()
     clearGames()
@@ -121,7 +127,12 @@ interface BoardLogDao {
           val playerKey = entry.playerName.trim().lowercase(Locale.ROOT)
           val playerId =
             playerIdsByLower.getOrPut(playerKey) {
-              insertPlayer(PlayerEntity(name = entry.playerName.trim()))
+              insertPlayer(
+                PlayerEntity(
+                  name = entry.playerName.trim(),
+                  colorHex = existingColorsByName[playerKey],
+                )
+              )
             }
           MatchEntryEntity(matchId = matchId, playerId = playerId, won = entry.won)
         }

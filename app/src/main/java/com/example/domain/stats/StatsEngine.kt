@@ -21,7 +21,7 @@ object StatsEngine {
     if (players.isEmpty()) return emptyList()
 
     val accMap =
-      players.associate { it.id to MutablePlayerAcc(it.id, it.name) }
+      players.associate { it.id to MutablePlayerAcc(it.id, it.name, it.colorHex) }
 
     for (match in matches) {
       val n = match.participants.size
@@ -62,6 +62,7 @@ object StatsEngine {
         PlayerStats(
           playerId = acc.id,
           playerName = acc.name,
+          colorHex = acc.colorHex,
           matchesPlayed = acc.matchesPlayed,
           wins = acc.wins,
           winRatePercent = winRate,
@@ -318,18 +319,27 @@ object StatsEngine {
       }
     }
 
-    // 5. Esploratore (most distinct games played, supports ties)
-    val maxGames = activePlayers.maxOf { it.distinctGamesPlayed }
-    if (maxGames >= 2) {
-      val explorers = activePlayers.filter { it.distinctGamesPlayed == maxGames }
+    // 5. MVP (player who won the most evening MVP awards)
+    val mvpCounts = HashMap<String, Int>()
+    computeEvenings(matches).forEach { evening ->
+      val mvp = evening.mvpName ?: return@forEach
+      mvpCounts[mvp] = (mvpCounts[mvp] ?: 0) + 1
+    }
+    val maxMvpCount = mvpCounts.values.maxOrNull() ?: 0
+    if (maxMvpCount > 0) {
+      val topMvps =
+        mvpCounts.entries
+          .filter { it.value == maxMvpCount }
+          .map { it.key }
+          .sortedBy { it.lowercase(Locale.ROOT) }
       trophies.add(
         TrophyAward(
-          type = TrophyType.ESPLORATORE,
-          emoji = "🧭",
-          title = "Esploratore",
-          subtitle = "Ha provato più titoli diversi",
-          playerNames = explorers.map { it.playerName },
-          metricText = "$maxGames giochi diversi",
+          type = TrophyType.MVP,
+          emoji = "👑",
+          title = "MVP",
+          subtitle = "Più volte miglior giocatore della serata",
+          playerNames = topMvps,
+          metricText = if (maxMvpCount == 1) "1 serata MVP" else "$maxMvpCount serate MVP",
         )
       )
     }
@@ -416,7 +426,7 @@ object StatsEngine {
     val played: Int,
   )
 
-  private class MutablePlayerAcc(val id: Long, val name: String) {
+  private class MutablePlayerAcc(val id: Long, val name: String, val colorHex: String?) {
     var matchesPlayed = 0
     var wins = 0
     var weightedExpected = 0.0

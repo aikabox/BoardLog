@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,11 +20,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -33,6 +41,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +50,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,9 +63,10 @@ import com.example.ui.components.InitialDot
 import com.example.ui.components.NameInputDialog
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberGold
-import com.example.ui.theme.EmeraldSync
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.OutlineSubtle
+import com.example.ui.theme.PlayerColorPalette
 import com.example.ui.theme.SkySlate
 import com.example.ui.theme.SlateSurface
 import com.example.ui.theme.SlateSurfaceElevated
@@ -69,6 +81,7 @@ fun CatalogScreen(
   onRenameGame: (Long, String) -> Unit,
   onAddPlayer: (String) -> Unit,
   onRenamePlayer: (Long, String) -> Unit,
+  onUpdatePlayerColor: (Long, String?) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var selectedTab by remember { mutableIntStateOf(0) }
@@ -76,6 +89,7 @@ fun CatalogScreen(
   var showAddPlayer by remember { mutableStateOf(false) }
   var renamingGame by remember { mutableStateOf<GameSummary?>(null) }
   var renamingPlayer by remember { mutableStateOf<PlayerSummary?>(null) }
+  var coloringPlayer by remember { mutableStateOf<PlayerSummary?>(null) }
 
   Column(modifier = modifier.fillMaxSize().testTag("catalog_screen")) {
     SingleChoiceSegmentedButtonRow(
@@ -201,6 +215,7 @@ fun CatalogScreen(
           PlayerCatalogCard(
             player = player,
             stats = statsById[player.id],
+            onPickColor = { coloringPlayer = player },
             onRename = { renamingPlayer = player },
           )
         }
@@ -261,6 +276,17 @@ fun CatalogScreen(
       onDismiss = { renamingPlayer = null },
     )
   }
+
+  coloringPlayer?.let { target ->
+    PlayerColorPickerDialog(
+      player = target,
+      onSelectColor = { hex ->
+        coloringPlayer = null
+        onUpdatePlayerColor(target.id, hex)
+      },
+      onDismiss = { coloringPlayer = null },
+    )
+  }
 }
 
 @Composable
@@ -307,8 +333,11 @@ private fun GameCatalogCard(stat: GameFrequencyStats, onRename: () -> Unit) {
 private fun PlayerCatalogCard(
   player: PlayerSummary,
   stats: PlayerStats?,
+  onPickColor: () -> Unit,
   onRename: () -> Unit,
 ) {
+  val playerColor = PlayerColorPalette.resolvePlayerColor(player.id, player.colorHex)
+
   Card(
     colors = CardDefaults.cardColors(containerColor = SlateSurface),
     border = BorderStroke(1.dp, OutlineSubtle),
@@ -317,10 +346,18 @@ private fun PlayerCatalogCard(
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+      modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
     ) {
-      InitialDot(name = player.name, color = EmeraldSync)
-      Spacer(modifier = Modifier.width(12.dp))
+      Box(
+        modifier =
+          Modifier.clip(CircleShape)
+            .clickable(onClick = onPickColor)
+            .padding(4.dp)
+            .testTag("player_color_dot_${player.id}"),
+      ) {
+        InitialDot(name = player.name, color = playerColor)
+      }
+      Spacer(modifier = Modifier.width(8.dp))
       Column(modifier = Modifier.weight(1f)) {
         Text(
           text = player.name,
@@ -331,9 +368,19 @@ private fun PlayerCatalogCard(
         Text(
           text =
             if (stats == null || stats.matchesPlayed == 0) "Nessuna partita ancora"
-            else "${stats.wins}V / ${stats.matchesPlayed}P (${String.format(Locale.ITALIAN, "%.1f%%", stats.winRatePercent)}) • Indice ${String.format(Locale.ITALIAN, "%.2fx", stats.weightedPerformanceIndex)}",
+            else "${stats.wins}V / ${stats.matchesPlayed}G (${String.format(Locale.ITALIAN, "%.1f%%", stats.winRatePercent)}) • Indice ${String.format(Locale.ITALIAN, "%.2fx", stats.weightedPerformanceIndex)}",
           style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      IconButton(
+        onClick = onPickColor,
+        modifier = Modifier.testTag("player_color_button_${player.id}"),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Palette,
+          contentDescription = "Cambia colore ${player.name}",
+          tint = playerColor,
         )
       }
       IconButton(onClick = onRename) {
@@ -345,4 +392,90 @@ private fun PlayerCatalogCard(
       }
     }
   }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlayerColorPickerDialog(
+  player: PlayerSummary,
+  onSelectColor: (String?) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val currentResolved = PlayerColorPalette.resolvePlayerColor(player.id, player.colorHex)
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = SlateSurface,
+    title = {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        InitialDot(name = player.name, color = currentResolved)
+        Text(
+          text = "Colore di ${player.name}",
+          style = MaterialTheme.typography.titleLarge,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+          text = "Scegli il colore mostrato accanto al giocatore nella classifica e nel catalogo:",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          PlayerColorPalette.options.forEach { option ->
+            val isSelected =
+              player.colorHex?.equals(option.hex, ignoreCase = true) == true ||
+                (player.colorHex == null && currentResolved == option.color)
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier =
+                Modifier.size(48.dp)
+                  .clip(CircleShape)
+                  .background(option.color.copy(alpha = 0.22f))
+                  .border(
+                    width = if (isSelected) 2.5.dp else 1.dp,
+                    color = if (isSelected) Color.White else option.color.copy(alpha = 0.65f),
+                    shape = CircleShape,
+                  )
+                  .clickable { onSelectColor(option.hex) }
+                  .testTag("color_swatch_${option.hex}"),
+            ) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(30.dp).clip(CircleShape).background(option.color),
+              ) {
+                if (isSelected) {
+                  Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = "${option.label} selezionato",
+                    tint = ObsidianBg,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {
+      if (player.colorHex != null) {
+        TextButton(onClick = { onSelectColor(null) }) {
+          Text("Ripristina predefinito")
+        }
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Chiudi")
+      }
+    },
+  )
 }
