@@ -1,13 +1,18 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.local.BoardLogDatabase
 import com.example.data.local.BoardLogPreferences
 import com.example.data.local.CodeFormatter
 import com.example.data.repository.BoardLogRepository
+import com.example.data.update.AppUpdateManager
+import com.example.data.update.AppUpdateState
+import com.example.data.update.GitHubReleaseInfo
 import com.example.domain.model.EveningSummary
 import com.example.domain.model.ExcelHistoryState
 import com.example.domain.model.ExcelImportPreview
@@ -20,6 +25,9 @@ import com.example.domain.model.PlayerStats
 import com.example.domain.model.PlayerSummary
 import com.example.domain.model.TrophyAward
 import com.example.domain.stats.StatsEngine
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -49,6 +57,7 @@ data class BoardLogUiState(
   val pendingImportUri: Uri? = null,
   val showExportOptionsDialog: Boolean = false,
   val pendingImportAfterBackup: Boolean = false,
+  val appUpdateState: AppUpdateState = AppUpdateState.Idle,
   val isBusy: Boolean = false,
   val errorMessage: String? = null,
   val snackbarMessage: String? = null,
@@ -62,6 +71,7 @@ private data class TransientState(
   val pendingImportUri: Uri? = null,
   val showExportOptionsDialog: Boolean = false,
   val pendingImportAfterBackup: Boolean = false,
+  val appUpdateState: AppUpdateState = AppUpdateState.Idle,
   val isBusy: Boolean = false,
   val errorMessage: String? = null,
   val snackbarMessage: String? = null,
@@ -75,6 +85,9 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
       dao = BoardLogDatabase.getInstance(application.applicationContext).boardLogDao(),
       preferences = BoardLogPreferences(application.applicationContext),
     )
+
+  private val updateManager = AppUpdateManager(application.applicationContext)
+  private var updateDownloadJob: Job? = null
 
   private val transient = MutableStateFlow(TransientState())
 
@@ -138,6 +151,7 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
           pendingImportUri = ui.pendingImportUri,
           showExportOptionsDialog = ui.showExportOptionsDialog,
           pendingImportAfterBackup = ui.pendingImportAfterBackup,
+          appUpdateState = ui.appUpdateState,
           isBusy = ui.isBusy,
           errorMessage = ui.errorMessage,
           snackbarMessage = ui.snackbarMessage,
@@ -418,6 +432,107 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
 
   fun nextMatchCodePreview(existingMatchCodes: List<String>): String {
     return CodeFormatter.nextCode(existingMatchCodes, defaultPrefix = "P", defaultWidth = 4)
+  }
+
+  fun checkForUpdates() {
+    val current = transient.value.appUpdateState
+    if (current is AppUpdateState.Checking || current is AppUpdateState.Downloading) return
+    viewModelScope.launch {
+      transient.update { it.copy(appUpdateState = AppUpdateState.Checking) }
+      updateManager
+        .checkForUpdate()
+        .onSuccess { release ->
+          transient.update {
+            it.copy(
+              appUpdateState =
+                if (release == null) AppUpdateState.UpToDate(BuildConfig.VERSION_NAME)
+                else AppUpdateState.Available(release)
+            )
+          }
+        }
+        .onFailure { err ->
+          transient.update {
+            it.copy(
+              appUpdateState =
+                AppUpdateState.Error(
+                  message = err.localizedMessage ?: "Impossibile verificare gli aggiornamenti."
+                )
+            )
+          }
+        }
+    }
+  }
+
+  fun downloadUpdate(
+    release: GitHubReleaseInfo,
+    onReadyToInstall: (File) -> Unit = {},
+  ) {
+    updateDownloadJob?.cancel()
+    updateDownloadJob =
+      viewModelScope.launch {
+        transient.update {
+          it.copy(
+            appUpdateState =
+              AppUpdateState.Downloading(
+                release = release,
+                progress = null,
+                downloadedBytes = 0L,
+                totalBytes = release.sizeBytes,
+              )
+          )
+        }
+        try {
+          updateManager
+            .downloadApk(release) { progress, downloaded, total ->
+              transient.update {
+                it.copy(
+                  appUpdateState =
+                    AppUpdateState.Downloading(
+                      release = release,
+                      progress = progress,
+                      downloadedBytes = downloaded,
+                      totalBytes = total,
+                    )
+                )
+              }
+            }
+            .onSuccess { file ->
+              transient.update {
+                it.copy(appUpdateState = AppUpdateState.ReadyToInstall(release, file))
+              }
+              onReadyToInstall(file)
+            }
+            .onFailure { err ->
+              transient.update {
+                it.copy(
+                  appUpdateState =
+                    AppUpdateState.Error(
+                      message = err.localizedMessage ?: "Errore durante il download dell'APK.",
+                      previousRelease = release,
+                    )
+                )
+              }
+            }
+        } catch (_: CancellationException) {
+          transient.update { it.copy(appUpdateState = AppUpdateState.Available(release)) }
+        }
+      }
+  }
+
+  fun cancelUpdateDownload(release: GitHubReleaseInfo) {
+    updateDownloadJob?.cancel()
+    updateDownloadJob = null
+    transient.update { it.copy(appUpdateState = AppUpdateState.Available(release)) }
+  }
+
+  fun canInstallUpdates(): Boolean = updateManager.canRequestPackageInstalls()
+
+  fun buildUnknownSourcesSettingsIntent(): Intent = updateManager.buildUnknownSourcesSettingsIntent()
+
+  fun buildInstallApkIntent(apkFile: File): Intent = updateManager.buildInstallApkIntent(apkFile)
+
+  fun showErrorMessage(message: String) {
+    transient.update { it.copy(errorMessage = message) }
   }
 
   fun clearSnackbar() {

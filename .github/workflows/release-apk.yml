@@ -86,13 +86,14 @@ jobs:
           OUT_APK="BoardLog-${TAG}.apk"
           cp "$SRC_APK" "$OUT_APK"
           TITLE="BoardLog ${TAG} (build ${VERSION_CODE})"
+          NOTES="Download diretto: [${OUT_APK}](https://github.com/${{ github.repository }}/releases/download/${TAG}/${OUT_APK})"$'\n\n'"Release BoardLog ${TAG} (versionCode ${VERSION_CODE})."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$OUT_APK" --clobber
-            gh release edit "$TAG" --title "$TITLE"
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
           else
             gh release create "$TAG" "$OUT_APK" \
               --title "$TITLE" \
-              --notes "Release BoardLog ${TAG} (versionCode ${VERSION_CODE})."
+              --notes "$NOTES"
           fi
 
       - name: Clean up temporary keystore

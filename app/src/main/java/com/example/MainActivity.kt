@@ -188,6 +188,13 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
             onExportExcel = { viewModel.openExportOptions(forBackupBeforeImport = false) },
             onImportExcel = { importPicker.launch(xlsxMimeTypes) },
             onChangeMinMatches = { viewModel.setMinMatchesForTrophies(it) },
+            onCheckForUpdates = { viewModel.checkForUpdates() },
+            onDownloadUpdate = { release, onReady -> viewModel.downloadUpdate(release, onReady) },
+            onCancelUpdateDownload = { release -> viewModel.cancelUpdateDownload(release) },
+            onCanInstallUpdates = { viewModel.canInstallUpdates() },
+            onBuildUnknownSourcesIntent = { viewModel.buildUnknownSourcesSettingsIntent() },
+            onBuildInstallApkIntent = { file -> viewModel.buildInstallApkIntent(file) },
+            onShowError = { msg -> viewModel.showErrorMessage(msg) },
           )
         } else {
           BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

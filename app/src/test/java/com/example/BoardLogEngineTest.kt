@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.excel.XlsxEngine
 import com.example.data.local.CodeFormatter
+import com.example.data.update.AppUpdateParser
 import com.example.domain.model.ExcelParseResult
 import com.example.domain.model.ExcelRowRecord
 import com.example.domain.model.GameSummary
@@ -199,5 +200,45 @@ class BoardLogEngineTest {
   fun `code formatter increments max id regardless of row order`() {
     assertEquals("P0015", CodeFormatter.nextCode(listOf("P0014", "P0002", "P0009"), "P", 4))
     assertEquals("S004", CodeFormatter.nextCode(listOf("S003", "S001"), "S", 3))
+  }
+
+  @Test
+  fun `github release parser selects apk asset and compares versions accurately`() {
+    val json =
+      """
+      {
+        "tag_name": "v1.2.0",
+        "name": "BoardLog v1.2.0 (build 3)",
+        "draft": false,
+        "prerelease": false,
+        "body": "Nuova sezione aggiornamenti.",
+        "assets": [
+          {
+            "name": "source-notes.txt",
+            "size": 120,
+            "browser_download_url": "https://example.com/notes.txt"
+          },
+          {
+            "name": "BoardLog-v1.2.0.apk",
+            "size": 4812345,
+            "browser_download_url": "https://github.com/aikabox/BoardLog/releases/download/v1.2.0/BoardLog-v1.2.0.apk"
+          }
+        ]
+      }
+      """.trimIndent()
+
+    val release = AppUpdateParser.parseLatestReleaseJson(json)
+    assertTrue(release != null)
+    assertEquals("1.2.0", release!!.versionName)
+    assertEquals(3, release.buildNumber)
+    assertEquals("BoardLog-v1.2.0.apk", release.apkName)
+    assertEquals(4812345L, release.sizeBytes)
+
+    assertTrue(AppUpdateParser.isNewerRelease(release, "1.1.0", 2))
+    assertFalse(AppUpdateParser.isNewerRelease(release, "1.2.0", 3))
+    assertFalse(AppUpdateParser.isNewerRelease(release, "1.3.0", 4))
+
+    // Same versionName but higher buildNumber also counts as newer
+    assertTrue(AppUpdateParser.isNewerRelease(release, "1.2.0", 2))
   }
 }
