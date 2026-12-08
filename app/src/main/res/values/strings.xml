@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BoardLog</string>
+    <string name="nav_dashboard">Home</string>
+    <string name="nav_stats">Statistiche</string>
+    <string name="nav_evenings">Serate</string>
+    <string name="nav_catalog">Catalogo</string>
+    <string name="action_new_match">Nuova Partita</string>
+    <string name="action_settings">Impostazioni</string>
+    <string name="welcome_title">Il registro delle tue serate da tavolo</string>
+    <string name="welcome_subtitle">Importa il tuo file .xlsx per generare subito statistiche, confronti e trofei, oppure inizia un nuovo registro locale.</string>
+    <string name="welcome_import_cta">Importa file .xlsx</string>
+    <string name="welcome_new_cta">Inizia nuovo registro</string>
+</resources>

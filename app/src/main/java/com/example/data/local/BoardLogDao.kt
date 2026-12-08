@@ -1,0 +1,178 @@
+package com.example.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import com.example.domain.model.ParsedMatchGroup
+import java.util.Locale
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface BoardLogDao {
+
+  @Query("SELECT * FROM games ORDER BY name COLLATE NOCASE ASC")
+  fun observeGames(): Flow<List<GameEntity>>
+
+  @Query("SELECT * FROM players ORDER BY name COLLATE NOCASE ASC")
+  fun observePlayers(): Flow<List<PlayerEntity>>
+
+  @Query("SELECT * FROM matches ORDER BY numericOrder DESC, id DESC")
+  fun observeMatches(): Flow<List<MatchEntity>>
+
+  @Query("SELECT * FROM match_entries ORDER BY id ASC")
+  fun observeMatchEntries(): Flow<List<MatchEntryEntity>>
+
+  @Query("SELECT COUNT(*) FROM matches")
+  fun observeMatchCount(): Flow<Int>
+
+  @Query("SELECT * FROM games")
+  suspend fun getAllGamesOnce(): List<GameEntity>
+
+  @Query("SELECT * FROM players")
+  suspend fun getAllPlayersOnce(): List<PlayerEntity>
+
+  @Query("SELECT * FROM matches ORDER BY numericOrder ASC, id ASC")
+  suspend fun getAllMatchesOrderedOnce(): List<MatchEntity>
+
+  @Query("SELECT * FROM match_entries ORDER BY id ASC")
+  suspend fun getAllEntriesOnce(): List<MatchEntryEntity>
+
+  @Insert(onConflict = OnConflictStrategy.ABORT)
+  suspend fun insertGame(game: GameEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.ABORT)
+  suspend fun insertPlayer(player: PlayerEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertMatch(match: MatchEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertEntries(entries: List<MatchEntryEntity>)
+
+  @Query("DELETE FROM match_entries WHERE matchId = :matchId")
+  suspend fun deleteEntriesForMatch(matchId: Long)
+
+  @Query("DELETE FROM matches WHERE id = :matchId")
+  suspend fun deleteMatchById(matchId: Long)
+
+  @Query("UPDATE matches SET eveningCode = :eveningCode, eveningOrder = :eveningOrder, gameId = :gameId, notes = :notes WHERE id = :matchId")
+  suspend fun updateMatchFields(
+    matchId: Long,
+    eveningCode: String,
+    eveningOrder: Int,
+    gameId: Long,
+    notes: String?,
+  )
+
+  @Query("UPDATE games SET name = :newName WHERE id = :gameId")
+  suspend fun updateGameName(gameId: Long, newName: String)
+
+  @Query("UPDATE players SET name = :newName WHERE id = :playerId")
+  suspend fun updatePlayerName(playerId: Long, newName: String)
+
+  @Query("DELETE FROM match_entries")
+  suspend fun clearMatchEntries()
+
+  @Query("DELETE FROM matches")
+  suspend fun clearMatches()
+
+  @Query("DELETE FROM games")
+  suspend fun clearGames()
+
+  @Query("DELETE FROM players")
+  suspend fun clearPlayers()
+
+  @Transaction
+  suspend fun replaceAllFromImport(parsedMatches: List<ParsedMatchGroup>) {
+    clearMatchEntries()
+    clearMatches()
+    clearGames()
+    clearPlayers()
+
+    val gameIdsByLower = HashMap<String, Long>()
+    val playerIdsByLower = HashMap<String, Long>()
+
+    parsedMatches.forEachIndexed { index, group ->
+      val gameKey = group.gameName.trim().lowercase(Locale.ROOT)
+      val gameId =
+        gameIdsByLower.getOrPut(gameKey) {
+          insertGame(GameEntity(name = group.gameName.trim()))
+        }
+
+      val matchOrder = CodeFormatter.extractNumericOrder(group.matchCode, fallback = index + 1)
+      val eveningOrder = CodeFormatter.extractNumericOrder(group.eveningCode, fallback = index + 1)
+
+      val matchId =
+        insertMatch(
+          MatchEntity(
+            matchCode = group.matchCode.trim(),
+            eveningCode = group.eveningCode.trim(),
+            eveningOrder = eveningOrder,
+            gameId = gameId,
+            notes = group.note?.trim()?.takeIf { it.isNotEmpty() },
+            numericOrder = matchOrder,
+          )
+        )
+
+      val entries =
+        group.entries.map { entry ->
+          val playerKey = entry.playerName.trim().lowercase(Locale.ROOT)
+          val playerId =
+            playerIdsByLower.getOrPut(playerKey) {
+              insertPlayer(PlayerEntity(name = entry.playerName.trim()))
+            }
+          MatchEntryEntity(matchId = matchId, playerId = playerId, won = entry.won)
+        }
+      insertEntries(entries)
+    }
+  }
+
+  @Transaction
+  suspend fun upsertMatch(
+    existingMatchId: Long?,
+    matchCode: String,
+    eveningCode: String,
+    gameId: Long,
+    notes: String?,
+    participants: List<Pair<Long, Boolean>>,
+  ) {
+    val eveningOrder = CodeFormatter.extractNumericOrder(eveningCode, fallback = 1)
+    val cleanNotes = notes?.trim()?.takeIf { it.isNotEmpty() }
+
+    if (existingMatchId == null) {
+      val numericOrder = CodeFormatter.extractNumericOrder(matchCode, fallback = 1)
+      val newMatchId =
+        insertMatch(
+          MatchEntity(
+            matchCode = matchCode,
+            eveningCode = eveningCode,
+            eveningOrder = eveningOrder,
+            gameId = gameId,
+            notes = cleanNotes,
+            numericOrder = numericOrder,
+          )
+        )
+      insertEntries(
+        participants.map { (playerId, won) ->
+          MatchEntryEntity(matchId = newMatchId, playerId = playerId, won = won)
+        }
+      )
+    } else {
+      updateMatchFields(
+        matchId = existingMatchId,
+        eveningCode = eveningCode,
+        eveningOrder = eveningOrder,
+        gameId = gameId,
+        notes = cleanNotes,
+      )
+      deleteEntriesForMatch(existingMatchId)
+      insertEntries(
+        participants.map { (playerId, won) ->
+          MatchEntryEntity(matchId = existingMatchId, playerId = playerId, won = won)
+        }
+      )
+    }
+  }
+}

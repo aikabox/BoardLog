@@ -1,0 +1,6 @@
+{
+  "name": "BoardLog",
+  "description": "Registro partite per giochi da tavolo con importazione e sincronizzazione locale di file Excel .xlsx, statistiche avanzate, serate e trofei.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

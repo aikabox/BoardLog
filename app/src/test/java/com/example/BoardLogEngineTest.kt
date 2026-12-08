@@ -1,0 +1,203 @@
+package com.example
+
+import com.example.data.excel.XlsxEngine
+import com.example.data.local.CodeFormatter
+import com.example.domain.model.ExcelParseResult
+import com.example.domain.model.ExcelRowRecord
+import com.example.domain.model.GameSummary
+import com.example.domain.model.MatchDetail
+import com.example.domain.model.MatchParticipantDetail
+import com.example.domain.model.PlayerSummary
+import com.example.domain.model.TrophyType
+import com.example.domain.stats.StatsEngine
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BoardLogEngineTest {
+
+  @Test
+  fun `xlsx roundtrip preserves 6 columns including Note`() {
+    val rows =
+      listOf(
+        ExcelRowRecord("P0001", "S001", "Clack", "Mario", false, "Partita veloce & divertente"),
+        ExcelRowRecord("P0001", "S001", "Clack", "Luca", true, "Partita veloce & divertente"),
+        ExcelRowRecord("P0001", "S001", "Clack", "Anna", false, "Partita veloce & divertente"),
+        ExcelRowRecord("P0002", "S001", "Agricola", "Mario", true, null),
+        ExcelRowRecord("P0002", "S001", "Agricola", "Luca", false, null),
+        ExcelRowRecord("P0002", "S001", "Agricola", "Anna", false, null),
+      )
+
+    val out = ByteArrayOutputStream()
+    XlsxEngine.write(out, rows)
+
+    val parsed = XlsxEngine.parse(ByteArrayInputStream(out.toByteArray()), "test.xlsx")
+    assertTrue(parsed is ExcelParseResult.Success)
+    val preview = (parsed as ExcelParseResult.Success).preview
+
+    assertEquals(2, preview.matches.size)
+    assertEquals(1, preview.uniqueEvenings)
+    assertEquals(2, preview.uniqueGames)
+    assertEquals(3, preview.uniquePlayers)
+    assertEquals(1, preview.notesCount)
+
+    val p1 = preview.matches.first { it.matchCode == "P0001" }
+    assertEquals("Clack", p1.gameName)
+    assertEquals("Partita veloce & divertente", p1.note)
+    assertTrue(p1.entries.first { it.playerName == "Luca" }.won)
+    assertFalse(p1.entries.first { it.playerName == "Mario" }.won)
+
+    val p2 = preview.matches.first { it.matchCode == "P0002" }
+    assertEquals(null, p2.note)
+    assertTrue(p2.entries.first { it.playerName == "Mario" }.won)
+  }
+
+  @Test
+  fun `stats engine computes winRatePercent weightedIndex dustyShelf and playful trophies`() {
+    val mario = PlayerSummary(1, "Mario")
+    val luca = PlayerSummary(2, "Luca")
+    val anna = PlayerSummary(3, "Anna")
+    val sara = PlayerSummary(4, "Sara")
+
+    val agricola = GameSummary(1, "Agricola")
+    val clack = GameSummary(2, "Clack")
+    val catan = GameSummary(3, "Catan")
+
+    val matches =
+      listOf(
+        // Mario dominates Agricola (3/3 wins)
+        MatchDetail(1, "P0001", "S001", 1, "Agricola", null, 1,
+          listOf(MatchParticipantDetail(1, "Mario", true), MatchParticipantDetail(2, "Luca", false), MatchParticipantDetail(3, "Anna", false))),
+        MatchDetail(2, "P0002", "S001", 1, "Agricola", null, 2,
+          listOf(MatchParticipantDetail(1, "Mario", true), MatchParticipantDetail(2, "Luca", false), MatchParticipantDetail(3, "Anna", false), MatchParticipantDetail(4, "Sara", false))),
+        MatchDetail(3, "P0003", "S002", 1, "Agricola", null, 3,
+          listOf(MatchParticipantDetail(1, "Mario", true), MatchParticipantDetail(2, "Luca", false), MatchParticipantDetail(3, "Anna", false))),
+        // Clack played twice: Luca wins 1, Anna wins 1
+        MatchDetail(4, "P0004", "S002", 2, "Clack", null, 4,
+          listOf(MatchParticipantDetail(1, "Mario", false), MatchParticipantDetail(2, "Luca", true), MatchParticipantDetail(3, "Anna", false))),
+        MatchDetail(5, "P0005", "S003", 2, "Clack", null, 5,
+          listOf(MatchParticipantDetail(2, "Luca", false), MatchParticipantDetail(3, "Anna", true), MatchParticipantDetail(4, "Sara", false))),
+        // Catan played once: Sara wins
+        MatchDetail(6, "P0006", "S003", 3, "Catan", null, 6,
+          listOf(MatchParticipantDetail(1, "Mario", false), MatchParticipantDetail(4, "Sara", true))),
+      )
+
+    val players = listOf(mario, luca, anna, sara)
+    val games = listOf(agricola, clack, catan)
+
+    val playerStats = StatsEngine.computePlayerStats(players, matches)
+    val marioStats = playerStats.first { it.playerName == "Mario" }
+    val lucaStats = playerStats.first { it.playerName == "Luca" }
+    val annaStats = playerStats.first { it.playerName == "Anna" }
+
+    // Mario: 3 wins out of 5 matches = 60%
+    assertEquals(5, marioStats.matchesPlayed)
+    assertEquals(3, marioStats.wins)
+    assertEquals(60.0, marioStats.winRatePercent, 0.01)
+
+    // Sempre al Tavolo should tie Mario, Luca, Anna (all 5 matches)
+    val trophies = StatsEngine.computeTrophies(playerStats, matches, minMatchesThreshold = 3)
+    val sempre = trophies.first { it.type == TrophyType.SEMPRE_AL_TAVOLO }
+    assertEquals(listOf("Mario", "Anna", "Luca").sorted(), sempre.playerNames.sorted())
+
+    // Game dominance trophy has goat emoji and game name WITHOUT the word GOAT
+    val goatAward = trophies.firstOrNull { it.type == TrophyType.GAME_GOAT }
+    assertTrue(goatAward != null)
+    assertEquals("🐐", goatAward!!.emoji)
+    assertEquals("Agricola", goatAward.title)
+    assertFalse(goatAward.title.contains("GOAT", ignoreCase = true))
+    assertEquals(listOf("Mario"), goatAward.playerNames)
+
+    // Dusty shelf highlights Catan (1 match) first
+    val gameFreq = StatsEngine.computeGameFrequency(games, matches)
+    val dusty = StatsEngine.computeDustyShelfGames(gameFreq, limit = 2)
+    assertEquals("Catan", dusty.first().gameName)
+
+    // Head-to-head Mario vs Luca
+    val h2h = StatsEngine.computeHeadToHead(mario, luca, matches)
+    assertEquals(4, h2h.sharedMatches)
+    assertEquals(3, h2h.winsA)
+    assertEquals(1, h2h.winsB)
+
+    // Mario is both Cecchino and top weighted index -> Sopra la Media must not be awarded
+    assertFalse(trophies.any { it.type == TrophyType.SOPRA_LA_MEDIA })
+
+    // Evenings: S001 has unique MVP Mario (2 wins); S002 and S003 are tied at 1 win each -> null MVP
+    val evenings = StatsEngine.computeEvenings(matches)
+    val s001 = evenings.first { it.code == "S001" }
+    val s002 = evenings.first { it.code == "S002" }
+    val s003 = evenings.first { it.code == "S003" }
+    assertEquals("Mario", s001.mvpName)
+    assertEquals(2, s001.mvpWins)
+    assertEquals(null, s002.mvpName)
+    assertEquals(null, s003.mvpName)
+  }
+
+  @Test
+  fun `sopra la media is awarded when weighted leader differs from cecchino`() {
+    val pA = PlayerSummary(1, "Alice")
+    val pB = PlayerSummary(2, "Bruno")
+    val pC = PlayerSummary(3, "Carla")
+    val pD = PlayerSummary(4, "Dario")
+    val pE = PlayerSummary(5, "Elena")
+    val pF = PlayerSummary(6, "Franco")
+    val players = listOf(pA, pB, pC, pD, pE, pF)
+
+    // Alice wins 2 of 4 two-player games (50% winRate, 1.00x weighted)
+    // Bruno wins 2 of 5 five-player games (40% winRate, 2.00x weighted)
+    val matches =
+      listOf(
+        MatchDetail(1, "P1", "S1", 1, "Scacchi", null, 1,
+          listOf(MatchParticipantDetail(1, "Alice", true), MatchParticipantDetail(3, "Carla", false))),
+        MatchDetail(2, "P2", "S1", 1, "Scacchi", null, 2,
+          listOf(MatchParticipantDetail(1, "Alice", true), MatchParticipantDetail(4, "Dario", false))),
+        MatchDetail(3, "P3", "S2", 1, "Scacchi", null, 3,
+          listOf(MatchParticipantDetail(1, "Alice", false), MatchParticipantDetail(3, "Carla", true))),
+        MatchDetail(4, "P4", "S2", 1, "Scacchi", null, 4,
+          listOf(MatchParticipantDetail(1, "Alice", false), MatchParticipantDetail(4, "Dario", true))),
+        MatchDetail(5, "P5", "S3", 2, "Catan", null, 5,
+          listOf(MatchParticipantDetail(2, "Bruno", true), MatchParticipantDetail(3, "Carla", false), MatchParticipantDetail(4, "Dario", false), MatchParticipantDetail(5, "Elena", false), MatchParticipantDetail(6, "Franco", false))),
+        MatchDetail(6, "P6", "S3", 2, "Catan", null, 6,
+          listOf(MatchParticipantDetail(2, "Bruno", true), MatchParticipantDetail(3, "Carla", false), MatchParticipantDetail(4, "Dario", false), MatchParticipantDetail(5, "Elena", false), MatchParticipantDetail(6, "Franco", false))),
+        MatchDetail(7, "P7", "S4", 2, "Catan", null, 7,
+          listOf(MatchParticipantDetail(2, "Bruno", false), MatchParticipantDetail(3, "Carla", true), MatchParticipantDetail(4, "Dario", false), MatchParticipantDetail(5, "Elena", false), MatchParticipantDetail(6, "Franco", false))),
+        MatchDetail(8, "P8", "S4", 2, "Catan", null, 8,
+          listOf(MatchParticipantDetail(2, "Bruno", false), MatchParticipantDetail(3, "Carla", false), MatchParticipantDetail(4, "Dario", true), MatchParticipantDetail(5, "Elena", false), MatchParticipantDetail(6, "Franco", false))),
+        MatchDetail(9, "P9", "S4", 2, "Catan", null, 9,
+          listOf(MatchParticipantDetail(2, "Bruno", false), MatchParticipantDetail(3, "Carla", false), MatchParticipantDetail(4, "Dario", false), MatchParticipantDetail(5, "Elena", true), MatchParticipantDetail(6, "Franco", false))),
+      )
+
+    val stats = StatsEngine.computePlayerStats(players, matches)
+    val trophies = StatsEngine.computeTrophies(stats, matches, minMatchesThreshold = 3)
+    val cecchino = trophies.first { it.type == TrophyType.CECCHINO }
+    val sopra = trophies.firstOrNull { it.type == TrophyType.SOPRA_LA_MEDIA }
+
+    assertEquals(listOf("Alice"), cecchino.playerNames)
+    assertTrue(sopra != null)
+    assertEquals(listOf("Bruno"), sopra!!.playerNames)
+
+    // Regression: Bruno has 2 wins in 5 Catan matches, check 2/3 exact integer formatting on a 3-match game
+    val catan3 =
+      listOf(
+        MatchDetail(1, "P1", "S1", 1, "Azul", null, 1,
+          listOf(MatchParticipantDetail(1, "Alice", true), MatchParticipantDetail(2, "Bruno", false), MatchParticipantDetail(3, "Carla", false))),
+        MatchDetail(2, "P2", "S1", 1, "Azul", null, 2,
+          listOf(MatchParticipantDetail(1, "Alice", true), MatchParticipantDetail(2, "Bruno", false), MatchParticipantDetail(3, "Carla", false), MatchParticipantDetail(4, "Dario", false))),
+        MatchDetail(3, "P3", "S2", 1, "Azul", null, 3,
+          listOf(MatchParticipantDetail(1, "Alice", false), MatchParticipantDetail(2, "Bruno", true), MatchParticipantDetail(3, "Carla", false))),
+      )
+    val azulStats = StatsEngine.computePlayerStats(listOf(pA, pB, pC, pD), catan3)
+    val azulTrophies = StatsEngine.computeTrophies(azulStats, catan3, minMatchesThreshold = 2)
+    val azulGoat = azulTrophies.first { it.type == TrophyType.GAME_GOAT }
+    assertEquals("67% (2/3 partite)", azulGoat.metricText)
+  }
+
+  @Test
+  fun `code formatter increments max id regardless of row order`() {
+    assertEquals("P0015", CodeFormatter.nextCode(listOf("P0014", "P0002", "P0009"), "P", 4))
+    assertEquals("S004", CodeFormatter.nextCode(listOf("S003", "S001"), "S", 3))
+  }
+}
