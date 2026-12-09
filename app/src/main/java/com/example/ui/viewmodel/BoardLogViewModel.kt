@@ -51,6 +51,8 @@ data class BoardLogUiState(
   val headToHead: HeadToHeadStats? = null,
   val h2hPlayerAId: Long? = null,
   val h2hPlayerBId: Long? = null,
+  val eveningFilterGameId: Long? = null,
+  val eveningFilterPlayerIds: Set<Long> = emptySet(),
   val excelHistory: ExcelHistoryState = ExcelHistoryState(),
   val minMatchesForTrophies: Int = 3,
   val pendingImportPreview: ExcelImportPreview? = null,
@@ -67,6 +69,8 @@ private data class TransientState(
   val bypassWelcome: Boolean = false,
   val h2hPlayerAId: Long? = null,
   val h2hPlayerBId: Long? = null,
+  val eveningFilterGameId: Long? = null,
+  val eveningFilterPlayerIds: Set<Long> = emptySet(),
   val pendingImportPreview: ExcelImportPreview? = null,
   val pendingImportUri: Uri? = null,
   val showExportOptionsDialog: Boolean = false,
@@ -145,6 +149,9 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
           headToHead = h2h,
           h2hPlayerAId = resolvedAId,
           h2hPlayerBId = resolvedBId,
+          eveningFilterGameId = ui.eveningFilterGameId?.takeIf { id -> core.games.any { it.id == id } },
+          eveningFilterPlayerIds =
+            ui.eveningFilterPlayerIds.filterTo(HashSet()) { id -> core.players.any { it.id == id } },
           excelHistory = core.excelHistory,
           minMatchesForTrophies = core.minThreshold,
           pendingImportPreview = ui.pendingImportPreview,
@@ -324,6 +331,38 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
 
   fun selectHeadToHeadPlayers(playerAId: Long, playerBId: Long) {
     transient.update { it.copy(h2hPlayerAId = playerAId, h2hPlayerBId = playerBId) }
+  }
+
+  fun setEveningGameFilter(gameId: Long?) {
+    transient.update { it.copy(eveningFilterGameId = gameId) }
+  }
+
+  fun toggleEveningPlayerFilter(playerId: Long) {
+    transient.update { state ->
+      val updated = state.eveningFilterPlayerIds.toMutableSet()
+      if (!updated.add(playerId)) updated.remove(playerId)
+      state.copy(eveningFilterPlayerIds = updated)
+    }
+  }
+
+  fun setEveningPlayerFilters(playerIds: Set<Long>) {
+    transient.update { it.copy(eveningFilterPlayerIds = playerIds) }
+  }
+
+  fun openEveningsWithFilter(playerId: Long, gameId: Long) {
+    transient.update {
+      it.copy(
+        eveningFilterGameId = gameId,
+        eveningFilterPlayerIds = setOf(playerId),
+      )
+    }
+  }
+
+  fun clearEveningFilters() {
+    transient.update { state ->
+      if (state.eveningFilterGameId == null && state.eveningFilterPlayerIds.isEmpty()) state
+      else state.copy(eveningFilterGameId = null, eveningFilterPlayerIds = emptySet())
+    }
   }
 
   fun saveMatch(

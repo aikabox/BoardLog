@@ -70,6 +70,14 @@ data class EveningSummary(
   val uniquePlayersCount: Int,
 )
 
+data class PlayerGameBreakdown(
+  val gameId: Long,
+  val gameName: String,
+  val matchesPlayed: Int,
+  val wins: Int,
+  val winRatePercent: Double,
+)
+
 data class PlayerStats(
   val playerId: Long,
   val playerName: String,
@@ -82,6 +90,9 @@ data class PlayerStats(
   val weightedPerformanceIndex: Double,
   val favoriteGame: String?,
   val distinctGamesPlayed: Int,
+  val eveningsPlayed: Int = 0,
+  val mvpCount: Int = 0,
+  val gameBreakdown: List<PlayerGameBreakdown> = emptyList(),
 )
 
 data class GameFrequencyStats(

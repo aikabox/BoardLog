@@ -67,10 +67,11 @@ fun MatchCard(
   match: MatchDetail,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  highlighted: Boolean = false,
 ) {
   Card(
     colors = CardDefaults.cardColors(containerColor = SlateSurface),
-    border = BorderStroke(1.dp, OutlineSubtle),
+    border = if (highlighted) BorderStroke(1.5.dp, AmberGold) else BorderStroke(1.dp, OutlineSubtle),
     shape = MaterialTheme.shapes.medium,
     modifier =
       modifier

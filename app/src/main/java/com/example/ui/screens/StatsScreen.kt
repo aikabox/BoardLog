@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -33,7 +32,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,6 +55,7 @@ import com.example.domain.model.PlayerSummary
 import com.example.domain.model.TrophyAward
 import com.example.domain.model.TrophyType
 import com.example.ui.components.InitialDot
+import com.example.ui.components.PlayerDetailSheet
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CoralContainer
@@ -75,6 +74,7 @@ import java.util.Locale
 fun StatsScreen(
   uiState: BoardLogUiState,
   onSelectH2H: (Long, Long) -> Unit,
+  onOpenEveningsFiltered: (Long, Long) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var selectedTab by remember { mutableIntStateOf(0) }
@@ -107,6 +107,7 @@ fun StatsScreen(
         LeaderboardTab(
           playerStats = uiState.playerStats,
           trophies = uiState.trophies,
+          onOpenEveningsFiltered = onOpenEveningsFiltered,
         )
       1 ->
         HeadToHeadTab(
@@ -129,9 +130,10 @@ fun StatsScreen(
 private fun LeaderboardTab(
   playerStats: List<PlayerStats>,
   trophies: List<TrophyAward>,
+  onOpenEveningsFiltered: (Long, Long) -> Unit,
 ) {
   var sortByWeighted by remember { mutableStateOf(false) }
-  var inspectedPlayerTrophies by remember { mutableStateOf<Pair<String, List<TrophyAward>>?>(null) }
+  var selectedPlayerId by remember { mutableStateOf<Long?>(null) }
 
   val trophiesByPlayerName =
     remember(trophies) {
@@ -205,44 +207,22 @@ private fun LeaderboardTab(
           rank = index + 1,
           stat = stat,
           playerTrophies = playerTrophies,
-          onInspectTrophies = {
-            if (playerTrophies.isNotEmpty()) {
-              inspectedPlayerTrophies = stat.playerName to playerTrophies
-            }
-          },
+          onClick = { selectedPlayerId = stat.playerId },
         )
       }
     }
   }
 
-  inspectedPlayerTrophies?.let { (playerName, awards) ->
-    AlertDialog(
-      onDismissRequest = { inspectedPlayerTrophies = null },
-      containerColor = SlateSurface,
-      title = { Text("Trofei di $playerName") },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          awards.forEach { award ->
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              Text(text = award.emoji, fontSize = 20.sp)
-              Column(modifier = Modifier.weight(1f)) {
-                Text(text = award.title, style = MaterialTheme.typography.titleSmall)
-                Text(
-                  text = award.metricText,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
-          }
-        }
+  val selectedPlayer = selectedPlayerId?.let { id -> playerStats.firstOrNull { it.playerId == id } }
+  if (selectedPlayer != null) {
+    PlayerDetailSheet(
+      stat = selectedPlayer,
+      playerTrophies = trophiesByPlayerName[selectedPlayer.playerName].orEmpty(),
+      onGameClick = { gameId ->
+        selectedPlayerId = null
+        onOpenEveningsFiltered(selectedPlayer.playerId, gameId)
       },
-      confirmButton = {
-        TextButton(onClick = { inspectedPlayerTrophies = null }) { Text("OK") }
-      },
+      onDismiss = { selectedPlayerId = null },
     )
   }
 }
@@ -252,7 +232,7 @@ private fun PlayerLeaderboardCard(
   rank: Int,
   stat: PlayerStats,
   playerTrophies: List<TrophyAward>,
-  onInspectTrophies: () -> Unit,
+  onClick: () -> Unit,
 ) {
   val rankColor =
     when (rank) {
@@ -269,7 +249,11 @@ private fun PlayerLeaderboardCard(
     colors = CardDefaults.cardColors(containerColor = SlateSurface),
     border = BorderStroke(1.dp, OutlineSubtle),
     shape = MaterialTheme.shapes.medium,
-    modifier = Modifier.fillMaxWidth(),
+    modifier =
+      Modifier.fillMaxWidth()
+        .clip(MaterialTheme.shapes.medium)
+        .clickable(onClick = onClick)
+        .testTag("player_card_${stat.playerId}"),
   ) {
     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Row(
@@ -301,10 +285,7 @@ private fun PlayerLeaderboardCard(
               Surface(
                 color = SlateSurfaceElevated,
                 shape = RoundedCornerShape(50),
-                modifier =
-                  Modifier.clip(RoundedCornerShape(50))
-                    .clickable(onClick = onInspectTrophies)
-                    .testTag("player_trophies_badge_${stat.playerId}"),
+                modifier = Modifier.testTag("player_trophies_badge_${stat.playerId}"),
               ) {
                 Text(
                   text = playerTrophies.joinToString(" ") { it.emoji },
@@ -315,9 +296,7 @@ private fun PlayerLeaderboardCard(
             }
           }
           Text(
-            text =
-              "${stat.wins}V / ${stat.matchesPlayed}G" +
-                (stat.favoriteGame?.let { " • Preferito: $it" } ?: ""),
+            text = "${stat.wins}V / ${stat.matchesPlayed}G",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

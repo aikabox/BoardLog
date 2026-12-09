@@ -94,10 +94,18 @@ class BoardLogEngineTest {
     val lucaStats = playerStats.first { it.playerName == "Luca" }
     val annaStats = playerStats.first { it.playerName == "Anna" }
 
-    // Mario: 3 wins out of 5 matches = 60%
+    // Mario: 3 wins out of 5 matches = 60%, Agricola (3/3) before Clack (0/1) and Catan (0/1)
     assertEquals(5, marioStats.matchesPlayed)
     assertEquals(3, marioStats.wins)
     assertEquals(60.0, marioStats.winRatePercent, 0.01)
+    assertEquals(3, marioStats.eveningsPlayed)
+    assertEquals(1, marioStats.mvpCount)
+    assertEquals(3, marioStats.gameBreakdown.size)
+    assertEquals("Agricola", marioStats.gameBreakdown[0].gameName)
+    assertEquals(3, marioStats.gameBreakdown[0].wins)
+    assertEquals(3, marioStats.gameBreakdown[0].matchesPlayed)
+    assertEquals(1, marioStats.gameBreakdown[1].matchesPlayed)
+    assertEquals(1, marioStats.gameBreakdown[2].matchesPlayed)
 
     // Sempre al Tavolo should tie Mario, Luca, Anna (all 5 matches)
     val trophies = StatsEngine.computeTrophies(playerStats, matches, minMatchesThreshold = 3)
@@ -248,5 +256,35 @@ class BoardLogEngineTest {
 
     // Same versionName but higher buildNumber also counts as newer
     assertTrue(AppUpdateParser.isNewerRelease(release, "1.2.0", 2))
+  }
+
+  @Test
+  fun `evening filter uses AND across players and game while preserving full evening matches`() {
+    val mario = MatchParticipantDetail(1, "Mario", true)
+    val luca = MatchParticipantDetail(2, "Luca", false)
+    val sara = MatchParticipantDetail(4, "Sara", false)
+
+    val matches =
+      listOf(
+        // S001 has Agricola (Mario + Luca) and Catan (Mario + Sara)
+        MatchDetail(1, "P1", "S001", 10, "Agricola", null, 1, listOf(mario, luca)),
+        MatchDetail(2, "P2", "S001", 20, "Catan", null, 2, listOf(mario, sara)),
+        // S002 has Agricola (Mario + Sara) and Clack (Luca + Sara) -> Luca & Mario never played Agricola together here
+        MatchDetail(3, "P3", "S002", 10, "Agricola", null, 3, listOf(mario, sara)),
+        MatchDetail(4, "P4", "S002", 30, "Clack", null, 4, listOf(luca, sara)),
+      )
+
+    val evenings = StatsEngine.computeEvenings(matches)
+
+    // Filter: Game = Agricola (10) AND Players = {Mario (1), Luca (2)}
+    val filtered = StatsEngine.filterEvenings(evenings, gameId = 10L, playerIds = setOf(1L, 2L))
+    assertEquals(1, filtered.size)
+    assertEquals("S001", filtered.first().code)
+    // All matches inside S001 remain visible (both Agricola and Catan)
+    assertEquals(2, filtered.first().matches.size)
+
+    // Filter: Game = Clack (30) AND Players = {Mario (1), Luca (2)} -> empty
+    val none = StatsEngine.filterEvenings(evenings, gameId = 30L, playerIds = setOf(1L, 2L))
+    assertTrue(none.isEmpty())
   }
 }

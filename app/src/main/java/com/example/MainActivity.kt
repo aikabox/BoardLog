@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -170,6 +174,25 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
         val navController = rememberNavController()
         val backStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = backStackEntry?.destination?.route ?: Routes.DASHBOARD
+
+        var previousRoute by remember { mutableStateOf(currentRoute) }
+        LaunchedEffect(currentRoute) {
+          if (previousRoute == Routes.EVENINGS && currentRoute != Routes.EVENINGS) {
+            viewModel.clearEveningFilters()
+          }
+          previousRoute = currentRoute
+        }
+
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+          val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+              viewModel.clearEveningFilters()
+            }
+          }
+          lifecycleOwner.lifecycle.addObserver(observer)
+          onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
 
         val tabs =
           listOf(
@@ -354,11 +377,28 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
                     StatsScreen(
                       uiState = uiState,
                       onSelectH2H = { a, b -> viewModel.selectHeadToHeadPlayers(a, b) },
+                      onOpenEveningsFiltered = { playerId, gameId ->
+                        viewModel.openEveningsWithFilter(playerId, gameId)
+                        navController.navigate(Routes.EVENINGS) {
+                          popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                          }
+                          launchSingleTop = true
+                          restoreState = true
+                        }
+                      },
                     )
                   }
                   composable(Routes.EVENINGS) {
                     EveningsScreen(
                       evenings = uiState.evenings,
+                      games = uiState.games,
+                      players = uiState.players,
+                      selectedGameId = uiState.eveningFilterGameId,
+                      selectedPlayerIds = uiState.eveningFilterPlayerIds,
+                      onSelectGame = { viewModel.setEveningGameFilter(it) },
+                      onSetPlayers = { viewModel.setEveningPlayerFilters(it) },
+                      onClearFilters = { viewModel.clearEveningFilters() },
                       onEditMatch = { match ->
                         editingMatch = match
                         isMatchEditorOpen = true

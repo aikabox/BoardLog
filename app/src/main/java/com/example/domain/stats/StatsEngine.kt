@@ -5,6 +5,7 @@ import com.example.domain.model.GameFrequencyStats
 import com.example.domain.model.GameSummary
 import com.example.domain.model.HeadToHeadStats
 import com.example.domain.model.MatchDetail
+import com.example.domain.model.PlayerGameBreakdown
 import com.example.domain.model.PlayerStats
 import com.example.domain.model.PlayerSummary
 import com.example.domain.model.TrophyAward
@@ -34,6 +35,8 @@ object StatsEngine {
         val acc = accMap[part.playerId] ?: continue
         acc.matchesPlayed++
         acc.weightedExpected += expectedPerPlayer
+        acc.eveningsPlayed.add(match.eveningCode)
+        acc.gameIdsByName[match.gameName] = match.gameId
         acc.gameCounts[match.gameName] = (acc.gameCounts[match.gameName] ?: 0) + 1
         if (part.won) {
           acc.wins++
@@ -43,21 +46,37 @@ object StatsEngine {
       }
     }
 
+    val mvpCountByPlayerName = HashMap<String, Int>()
+    computeEvenings(matches).forEach { evening ->
+      val mvp = evening.mvpName ?: return@forEach
+      mvpCountByPlayerName[mvp] = (mvpCountByPlayerName[mvp] ?: 0) + 1
+    }
+
     return accMap.values
       .map { acc ->
         val winRate =
           if (acc.matchesPlayed > 0) (acc.wins.toDouble() / acc.matchesPlayed) * 100.0 else 0.0
         val perfIndex =
           if (acc.weightedExpected > 0.0) acc.weightedActual / acc.weightedExpected else 0.0
-        val favGame =
+        val gameBreakdown =
           acc.gameCounts.entries
+            .map { (gameName, played) ->
+              val wins = acc.gameWins[gameName] ?: 0
+              val rate = if (played > 0) (wins.toDouble() / played) * 100.0 else 0.0
+              PlayerGameBreakdown(
+                gameId = acc.gameIdsByName[gameName] ?: 0L,
+                gameName = gameName,
+                matchesPlayed = played,
+                wins = wins,
+                winRatePercent = rate,
+              )
+            }
             .sortedWith(
-              compareByDescending<Map.Entry<String, Int>> { it.value }
-                .thenByDescending { acc.gameWins[it.key] ?: 0 }
-                .thenBy { it.key.lowercase(Locale.ROOT) }
+              compareByDescending<PlayerGameBreakdown> { it.matchesPlayed }
+                .thenByDescending { it.wins }
+                .thenBy { it.gameName.lowercase(Locale.ROOT) }
             )
-            .firstOrNull()
-            ?.key
+        val favGame = gameBreakdown.firstOrNull()?.gameName
 
         PlayerStats(
           playerId = acc.id,
@@ -71,6 +90,9 @@ object StatsEngine {
           weightedPerformanceIndex = perfIndex,
           favoriteGame = favGame,
           distinctGamesPlayed = acc.gameCounts.size,
+          eveningsPlayed = acc.eveningsPlayed.size,
+          mvpCount = mvpCountByPlayerName[acc.name] ?: 0,
+          gameBreakdown = gameBreakdown,
         )
       }
       .sortedWith(
@@ -186,6 +208,30 @@ object StatsEngine {
           com.example.data.local.CodeFormatter.extractNumericOrder(it.code, it.numericOrder)
         }.thenByDescending { it.code }
       )
+  }
+
+  fun matchMatchesFilter(
+    match: MatchDetail,
+    gameId: Long?,
+    playerIds: Set<Long>,
+  ): Boolean {
+    if (gameId != null && match.gameId != gameId) return false
+    if (playerIds.isNotEmpty()) {
+      val participantIds = match.participants.mapTo(HashSet(match.participants.size)) { it.playerId }
+      if (!participantIds.containsAll(playerIds)) return false
+    }
+    return true
+  }
+
+  fun filterEvenings(
+    evenings: List<EveningSummary>,
+    gameId: Long?,
+    playerIds: Set<Long>,
+  ): List<EveningSummary> {
+    if (gameId == null && playerIds.isEmpty()) return evenings
+    return evenings.filter { evening ->
+      evening.matches.any { matchMatchesFilter(it, gameId, playerIds) }
+    }
   }
 
   fun computeHeadToHead(
@@ -431,6 +477,8 @@ object StatsEngine {
     var wins = 0
     var weightedExpected = 0.0
     var weightedActual = 0.0
+    val eveningsPlayed = HashSet<String>()
+    val gameIdsByName = HashMap<String, Long>()
     val gameCounts = HashMap<String, Int>()
     val gameWins = HashMap<String, Int>()
   }
