@@ -66,6 +66,18 @@ interface BoardLogDao {
     notes: String?,
   )
 
+  @Query("UPDATE matches SET matchCode = :matchCode, eveningCode = :eveningCode, eveningOrder = :eveningOrder, numericOrder = :numericOrder WHERE id = :matchId")
+  suspend fun updateMatchOrdering(
+    matchId: Long,
+    matchCode: String,
+    eveningCode: String,
+    eveningOrder: Int,
+    numericOrder: Int,
+  )
+
+  @Query("UPDATE matches SET matchCode = :tempCode WHERE id = :matchId")
+  suspend fun updateTempMatchCode(matchId: Long, tempCode: String)
+
   @Query("UPDATE games SET name = :newName WHERE id = :gameId")
   suspend fun updateGameName(gameId: Long, newName: String)
 
@@ -141,28 +153,56 @@ interface BoardLogDao {
   }
 
   @Transaction
-  suspend fun upsertMatch(
+  suspend fun applyRenumberUpdates(updates: List<RenumberedMatchUpdate>) {
+    if (updates.isEmpty()) return
+    // Phase 1: assign collision-free temporary matchCodes so UNIQUE(matchCode) never fails
+    updates.forEach { upd ->
+      updateTempMatchCode(upd.id, "__TMP_REINDEX__${upd.id}")
+    }
+    // Phase 2: apply final sequential codes & orders
+    updates.forEach { upd ->
+      updateMatchOrdering(
+        matchId = upd.id,
+        matchCode = upd.matchCode,
+        eveningCode = upd.eveningCode,
+        eveningOrder = upd.eveningOrder,
+        numericOrder = upd.numericOrder,
+      )
+    }
+  }
+
+  @Transaction
+  suspend fun saveMatchWithTarget(
     existingMatchId: Long?,
-    matchCode: String,
-    eveningCode: String,
+    target: MatchTargetEvening,
     gameId: Long,
     notes: String?,
     participants: List<Pair<Long, Boolean>>,
-  ) {
-    val eveningOrder = CodeFormatter.extractNumericOrder(eveningCode, fallback = 1)
+  ): String {
     val cleanNotes = notes?.trim()?.takeIf { it.isNotEmpty() }
+    val snapshots =
+      getAllMatchesOrderedOnce().map {
+        MatchOrderingSnapshot(
+          id = it.id,
+          matchCode = it.matchCode,
+          eveningCode = it.eveningCode,
+          eveningOrder = it.eveningOrder,
+          numericOrder = it.numericOrder,
+        )
+      }
 
     if (existingMatchId == null) {
-      val numericOrder = CodeFormatter.extractNumericOrder(matchCode, fallback = 1)
+      val plan = CodeRenumberEngine.planInsertMatch(snapshots, target)
+      applyRenumberUpdates(plan.updatesForExisting)
       val newMatchId =
         insertMatch(
           MatchEntity(
-            matchCode = matchCode,
-            eveningCode = eveningCode,
-            eveningOrder = eveningOrder,
+            matchCode = plan.newMatchCode,
+            eveningCode = plan.newEveningCode,
+            eveningOrder = plan.newEveningOrder,
             gameId = gameId,
             notes = cleanNotes,
-            numericOrder = numericOrder,
+            numericOrder = plan.newMatchOrder,
           )
         )
       insertEntries(
@@ -170,11 +210,22 @@ interface BoardLogDao {
           MatchEntryEntity(matchId = newMatchId, playerId = playerId, won = won)
         }
       )
+      return plan.newMatchCode
     } else {
+      val current = snapshots.firstOrNull { it.id == existingMatchId }
+        ?: throw IllegalStateException("Partita non trovata")
+
+      val targetCode =
+        when (target) {
+          is MatchTargetEvening.ExistingOrEnd -> target.eveningCode.trim()
+          is MatchTargetEvening.InsertBefore,
+          is MatchTargetEvening.InsertAfter -> current.eveningCode
+        }
+
       updateMatchFields(
         matchId = existingMatchId,
-        eveningCode = eveningCode,
-        eveningOrder = eveningOrder,
+        eveningCode = current.eveningCode,
+        eveningOrder = current.eveningOrder,
         gameId = gameId,
         notes = cleanNotes,
       )
@@ -184,6 +235,27 @@ interface BoardLogDao {
           MatchEntryEntity(matchId = existingMatchId, playerId = playerId, won = won)
         }
       )
+
+      val updates = CodeRenumberEngine.planMoveExistingMatch(snapshots, existingMatchId, targetCode)
+      applyRenumberUpdates(updates)
+      return updates.firstOrNull { it.id == existingMatchId }?.matchCode ?: current.matchCode
     }
+  }
+
+  @Transaction
+  suspend fun deleteMatchAndRenumber(matchId: Long) {
+    val snapshots =
+      getAllMatchesOrderedOnce().map {
+        MatchOrderingSnapshot(
+          id = it.id,
+          matchCode = it.matchCode,
+          eveningCode = it.eveningCode,
+          eveningOrder = it.eveningOrder,
+          numericOrder = it.numericOrder,
+        )
+      }
+    deleteMatchById(matchId)
+    val updates = CodeRenumberEngine.planDeleteMatch(snapshots, matchId)
+    applyRenumberUpdates(updates)
   }
 }

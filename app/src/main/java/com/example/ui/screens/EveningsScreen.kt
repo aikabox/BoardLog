@@ -20,6 +20,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -37,7 +40,9 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -84,11 +89,15 @@ fun EveningsScreen(
   onSetPlayers: (Set<Long>) -> Unit,
   onClearFilters: () -> Unit,
   onEditMatch: (MatchDetail) -> Unit,
+  onAddMatchToEvening: (String) -> Unit,
+  onInsertEveningBefore: (String) -> Unit,
+  onInsertEveningAfter: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val expandedState = remember { mutableStateMapOf<String, Boolean>() }
   var showGamePicker by remember { mutableStateOf(false) }
   var showPlayersPicker by remember { mutableStateOf(false) }
+  var actionTargetEvening by remember { mutableStateOf<String?>(null) }
 
   val hasActiveFilters = selectedGameId != null || selectedPlayerIds.isNotEmpty()
   val filteredEvenings =
@@ -321,11 +330,25 @@ fun EveningsScreen(
                   }
                 }
 
-                Icon(
-                  imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                  contentDescription = if (isExpanded) "Comprimi" else "Espandi",
-                  tint = AmberGold,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  if (isExpanded) {
+                    IconButton(
+                      onClick = { actionTargetEvening = evening.code },
+                      modifier = Modifier.size(40.dp).testTag("evening_add_button_${evening.code}"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = "Aggiungi in ${evening.code}",
+                        tint = AmberGold,
+                      )
+                    }
+                  }
+                  Icon(
+                    imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (isExpanded) "Comprimi" else "Espandi",
+                    tint = AmberGold,
+                  )
+                }
               }
 
               AnimatedVisibility(visible = isExpanded) {
@@ -373,6 +396,63 @@ fun EveningsScreen(
         onSetPlayers(ids)
       },
       onDismiss = { showPlayersPicker = false },
+    )
+  }
+
+  actionTargetEvening?.let { eveningCode ->
+    AlertDialog(
+      onDismissRequest = { actionTargetEvening = null },
+      containerColor = SlateSurface,
+      title = { Text("Aggiungi in $eveningCode") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = "Scegli cosa inserire. Gli ID Partita e Serata verranno riordinati automaticamente.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Button(
+            onClick = {
+              actionTargetEvening = null
+              onAddMatchToEvening(eveningCode)
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = OnAmber),
+            modifier = Modifier.fillMaxWidth().testTag("evening_action_add_match"),
+          ) {
+            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Aggiungi partita in $eveningCode")
+          }
+          OutlinedButton(
+            onClick = {
+              actionTargetEvening = null
+              onInsertEveningBefore(eveningCode)
+            },
+            border = BorderStroke(1.dp, OutlineSubtle),
+            modifier = Modifier.fillMaxWidth().testTag("evening_action_insert_before"),
+          ) {
+            Icon(Icons.Filled.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Nuova serata prima di $eveningCode")
+          }
+          OutlinedButton(
+            onClick = {
+              actionTargetEvening = null
+              onInsertEveningAfter(eveningCode)
+            },
+            border = BorderStroke(1.dp, OutlineSubtle),
+            modifier = Modifier.fillMaxWidth().testTag("evening_action_insert_after"),
+          ) {
+            Icon(Icons.Filled.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Nuova serata dopo $eveningCode")
+          }
+        }
+      },
+      confirmButton = {},
+      dismissButton = {
+        TextButton(onClick = { actionTargetEvening = null }) { Text("Annulla") }
+      },
     )
   }
 }

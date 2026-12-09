@@ -2,6 +2,9 @@ package com.example
 
 import com.example.data.excel.XlsxEngine
 import com.example.data.local.CodeFormatter
+import com.example.data.local.CodeRenumberEngine
+import com.example.data.local.MatchOrderingSnapshot
+import com.example.data.local.MatchTargetEvening
 import com.example.data.update.AppUpdateParser
 import com.example.domain.model.ExcelParseResult
 import com.example.domain.model.ExcelRowRecord
@@ -286,5 +289,93 @@ class BoardLogEngineTest {
     // Filter: Game = Clack (30) AND Players = {Mario (1), Luca (2)} -> empty
     val none = StatsEngine.filterEvenings(evenings, gameId = 30L, playerIds = setOf(1L, 2L))
     assertTrue(none.isEmpty())
+  }
+
+  @Test
+  fun `code renumber engine adds match to past evening and shifts subsequent match codes`() {
+    val existing =
+      listOf(
+        MatchOrderingSnapshot(1L, "P0001", "S001", eveningOrder = 1, numericOrder = 1),
+        MatchOrderingSnapshot(2L, "P0002", "S001", eveningOrder = 1, numericOrder = 2),
+        MatchOrderingSnapshot(3L, "P0003", "S002", eveningOrder = 2, numericOrder = 3),
+        MatchOrderingSnapshot(4L, "P0004", "S002", eveningOrder = 2, numericOrder = 4),
+      )
+
+    val plan = CodeRenumberEngine.planInsertMatch(existing, MatchTargetEvening.ExistingOrEnd("S001"))
+
+    assertEquals("S001", plan.newEveningCode)
+    assertEquals(1, plan.newEveningOrder)
+    assertEquals("P0003", plan.newMatchCode)
+    assertEquals(3, plan.newMatchOrder)
+
+    assertEquals(2, plan.updatesForExisting.size)
+    val u3 = plan.updatesForExisting.first { it.id == 3L }
+    val u4 = plan.updatesForExisting.first { it.id == 4L }
+    assertEquals("P0004", u3.matchCode)
+    assertEquals("S002", u3.eveningCode)
+    assertEquals(4, u3.numericOrder)
+    assertEquals("P0005", u4.matchCode)
+    assertEquals("S002", u4.eveningCode)
+    assertEquals(5, u4.numericOrder)
+  }
+
+  @Test
+  fun `code renumber engine inserts new evening before and after existing evening consistently`() {
+    val existing =
+      listOf(
+        MatchOrderingSnapshot(1L, "P0001", "S001", eveningOrder = 1, numericOrder = 1),
+        MatchOrderingSnapshot(2L, "P0002", "S002", eveningOrder = 2, numericOrder = 2),
+      )
+
+    val beforeS002 = CodeRenumberEngine.planInsertMatch(existing, MatchTargetEvening.InsertBefore("S002"))
+    assertEquals("S002", beforeS002.newEveningCode)
+    assertEquals(2, beforeS002.newEveningOrder)
+    assertEquals("P0002", beforeS002.newMatchCode)
+    assertEquals(2, beforeS002.newMatchOrder)
+    assertEquals(1, beforeS002.updatesForExisting.size)
+    assertEquals("S003", beforeS002.updatesForExisting.first().eveningCode)
+    assertEquals("P0003", beforeS002.updatesForExisting.first().matchCode)
+    assertEquals(3, beforeS002.updatesForExisting.first().eveningOrder)
+    assertEquals(3, beforeS002.updatesForExisting.first().numericOrder)
+
+    val afterS001 = CodeRenumberEngine.planInsertMatch(existing, MatchTargetEvening.InsertAfter("S001"))
+    assertEquals(beforeS002, afterS001)
+  }
+
+  @Test
+  fun `code renumber engine collapses evening codes on deletion and renumbers on move`() {
+    val existing =
+      listOf(
+        MatchOrderingSnapshot(1L, "P0001", "S001", eveningOrder = 1, numericOrder = 1),
+        MatchOrderingSnapshot(2L, "P0002", "S002", eveningOrder = 2, numericOrder = 2),
+        MatchOrderingSnapshot(3L, "P0003", "S003", eveningOrder = 3, numericOrder = 3),
+        MatchOrderingSnapshot(4L, "P0004", "S003", eveningOrder = 3, numericOrder = 4),
+      )
+
+    // Deleting the sole match of S002 shifts S003 -> S002 and renumbers P0003/P0004 -> P0002/P0003
+    val deleteUpdates = CodeRenumberEngine.planDeleteMatch(existing, matchIdToDelete = 2L)
+    assertEquals(2, deleteUpdates.size)
+    assertEquals("S002", deleteUpdates[0].eveningCode)
+    assertEquals("P0002", deleteUpdates[0].matchCode)
+    assertEquals(2, deleteUpdates[0].eveningOrder)
+    assertEquals(2, deleteUpdates[0].numericOrder)
+    assertEquals("S002", deleteUpdates[1].eveningCode)
+    assertEquals("P0003", deleteUpdates[1].matchCode)
+    assertEquals(2, deleteUpdates[1].eveningOrder)
+    assertEquals(3, deleteUpdates[1].numericOrder)
+
+    // Moving match 4 from S003 to S001 puts it as P0002 in S001 and leaves id=2 in S002 (P0003) and id=3 in S003 (P0004)
+    val moveUpdates = CodeRenumberEngine.planMoveExistingMatch(existing, matchId = 4L, targetEveningCode = "S001")
+    val moved4 = moveUpdates.first { it.id == 4L }
+    val shifted2 = moveUpdates.first { it.id == 2L }
+    val shifted3 = moveUpdates.first { it.id == 3L }
+    assertEquals("S001", moved4.eveningCode)
+    assertEquals("P0002", moved4.matchCode)
+    assertEquals(1, moved4.eveningOrder)
+    assertEquals(2, moved4.numericOrder)
+    assertEquals("S002", shifted2.eveningCode)
+    assertEquals("P0003", shifted2.matchCode)
+    assertEquals("S003", shifted3.eveningCode)
+    assertEquals("P0004", shifted3.matchCode)
   }
 }

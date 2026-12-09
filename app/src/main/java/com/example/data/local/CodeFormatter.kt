@@ -2,6 +2,8 @@ package com.example.data.local
 
 import java.util.Locale
 
+data class CodeStyle(val prefix: String, val width: Int)
+
 object CodeFormatter {
   private val suffixRegex = Regex("^(.*?)(\\d+)$")
 
@@ -9,6 +11,30 @@ object CodeFormatter {
     val trimmed = code.trim()
     val match = suffixRegex.find(trimmed)
     return match?.groupValues?.getOrNull(2)?.toIntOrNull() ?: fallback
+  }
+
+  fun detectStyle(
+    existingCodes: Collection<String>,
+    defaultPrefix: String,
+    defaultWidth: Int,
+  ): CodeStyle {
+    var bestPrefix = defaultPrefix
+    var bestWidth = defaultWidth
+    var maxNumber = -1
+
+    for (raw in existingCodes) {
+      val trimmed = raw.trim()
+      val match = suffixRegex.find(trimmed) ?: continue
+      val prefix = match.groupValues[1]
+      val numStr = match.groupValues[2]
+      val num = numStr.toIntOrNull() ?: 0
+      if (num >= maxNumber) {
+        maxNumber = num
+        if (prefix.isNotEmpty()) bestPrefix = prefix
+        bestWidth = numStr.length.coerceAtLeast(defaultWidth)
+      }
+    }
+    return CodeStyle(bestPrefix, bestWidth)
   }
 
   fun nextCode(
@@ -41,7 +67,7 @@ object CodeFormatter {
     return formatCode(bestPrefix, maxNumber + 1, bestWidth)
   }
 
-  private fun formatCode(prefix: String, number: Int, width: Int): String {
+  fun formatCode(prefix: String, number: Int, width: Int): String {
     val padded = number.toString().padStart(width, '0')
     return String.format(Locale.ROOT, "%s%s", prefix, padded)
   }

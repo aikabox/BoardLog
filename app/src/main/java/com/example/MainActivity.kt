@@ -71,6 +71,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.local.MatchTargetEvening
 import com.example.domain.model.MatchDetail
 import com.example.ui.components.ExcelImportPreviewDialog
 import com.example.ui.components.ExportOptionsDialog
@@ -121,6 +122,7 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
 
   var isMatchEditorOpen by remember { mutableStateOf(false) }
   var editingMatch by remember { mutableStateOf<MatchDetail?>(null) }
+  var initialEveningTarget by remember { mutableStateOf<MatchTargetEvening?>(null) }
 
   val xlsxMimeTypes =
     remember {
@@ -349,6 +351,7 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
                   ExtendedFloatingActionButton(
                     onClick = {
                       editingMatch = null
+                      initialEveningTarget = null
                       isMatchEditorOpen = true
                     },
                     icon = { Icon(Icons.Filled.Add, contentDescription = null) },
@@ -369,6 +372,7 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
                       uiState = uiState,
                       onEditMatch = { match ->
                         editingMatch = match
+                        initialEveningTarget = null
                         isMatchEditorOpen = true
                       },
                     )
@@ -401,6 +405,22 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
                       onClearFilters = { viewModel.clearEveningFilters() },
                       onEditMatch = { match ->
                         editingMatch = match
+                        initialEveningTarget = null
+                        isMatchEditorOpen = true
+                      },
+                      onAddMatchToEvening = { eveningCode ->
+                        editingMatch = null
+                        initialEveningTarget = MatchTargetEvening.ExistingOrEnd(eveningCode)
+                        isMatchEditorOpen = true
+                      },
+                      onInsertEveningBefore = { eveningCode ->
+                        editingMatch = null
+                        initialEveningTarget = MatchTargetEvening.InsertBefore(eveningCode)
+                        isMatchEditorOpen = true
+                      },
+                      onInsertEveningAfter = { eveningCode ->
+                        editingMatch = null
+                        initialEveningTarget = MatchTargetEvening.InsertAfter(eveningCode)
                         isMatchEditorOpen = true
                       },
                     )
@@ -429,23 +449,24 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
     if (isMatchEditorOpen) {
       MatchEditorSheet(
         editingMatch = editingMatch,
+        initialEveningTarget = initialEveningTarget,
         existingMatches = uiState.matches,
         games = uiState.games,
-        gameFrequency = uiState.gameStats,
         players = uiState.players,
-        nextMatchCode = viewModel.nextMatchCodePreview(uiState.matches.map { it.matchCode }),
         onAddGame = { name, cb -> viewModel.addGame(name, cb) },
         onAddPlayer = { name, cb -> viewModel.addPlayer(name, cb) },
-        onSave = { id, eveningCode, gameId, notes, participants ->
-          viewModel.saveMatch(id, eveningCode, gameId, notes, participants) {
+        onSave = { id, target, gameId, notes, participants ->
+          viewModel.saveMatch(id, target, gameId, notes, participants) {
             isMatchEditorOpen = false
             editingMatch = null
+            initialEveningTarget = null
           }
         },
         onDelete = { id, code -> viewModel.deleteMatch(id, code) },
         onDismiss = {
           isMatchEditorOpen = false
           editingMatch = null
+          initialEveningTarget = null
         },
       )
     }

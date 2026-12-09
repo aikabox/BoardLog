@@ -123,30 +123,21 @@ class BoardLogRepository(
 
   suspend fun saveMatch(
     existingMatchId: Long?,
-    eveningCode: String,
+    target: com.example.data.local.MatchTargetEvening,
     gameId: Long,
     notes: String?,
     participants: List<Pair<Long, Boolean>>,
   ): Result<String> =
     withContext(Dispatchers.IO) {
       try {
-        val existingMatches = dao.getAllMatchesOrderedOnce()
         val matchCode =
-          if (existingMatchId != null) {
-            existingMatches.firstOrNull { it.id == existingMatchId }?.matchCode
-              ?: CodeFormatter.nextCode(existingMatches.map { it.matchCode }, "P", 4)
-          } else {
-            CodeFormatter.nextCode(existingMatches.map { it.matchCode }, "P", 4)
-          }
-
-        dao.upsertMatch(
-          existingMatchId = existingMatchId,
-          matchCode = matchCode,
-          eveningCode = eveningCode.trim(),
-          gameId = gameId,
-          notes = notes,
-          participants = participants,
-        )
+          dao.saveMatchWithTarget(
+            existingMatchId = existingMatchId,
+            target = target,
+            gameId = gameId,
+            notes = notes,
+            participants = participants,
+          )
         Result.success(matchCode)
       } catch (e: Exception) {
         Result.failure(e)
@@ -156,7 +147,7 @@ class BoardLogRepository(
   suspend fun deleteMatch(matchId: Long): Result<Unit> =
     withContext(Dispatchers.IO) {
       try {
-        dao.deleteMatchById(matchId)
+        dao.deleteMatchAndRenumber(matchId)
         Result.success(Unit)
       } catch (e: Exception) {
         Result.failure(e)

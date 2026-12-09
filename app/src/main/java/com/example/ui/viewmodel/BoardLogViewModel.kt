@@ -8,7 +8,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.local.BoardLogDatabase
 import com.example.data.local.BoardLogPreferences
-import com.example.data.local.CodeFormatter
 import com.example.data.repository.BoardLogRepository
 import com.example.data.update.AppUpdateManager
 import com.example.data.update.AppUpdateState
@@ -367,7 +366,7 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
 
   fun saveMatch(
     existingMatchId: Long?,
-    eveningCode: String,
+    target: com.example.data.local.MatchTargetEvening,
     gameId: Long,
     notes: String?,
     participants: List<Pair<Long, Boolean>>,
@@ -376,7 +375,7 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       transient.update { it.copy(isBusy = true) }
       repository
-        .saveMatch(existingMatchId, eveningCode, gameId, notes, participants)
+        .saveMatch(existingMatchId, target, gameId, notes, participants)
         .onSuccess { code ->
           transient.update {
             it.copy(
@@ -480,10 +479,6 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
           transient.update { it.copy(errorMessage = err.localizedMessage ?: "Errore colore") }
         }
     }
-  }
-
-  fun nextMatchCodePreview(existingMatchCodes: List<String>): String {
-    return CodeFormatter.nextCode(existingMatchCodes, defaultPrefix = "P", defaultWidth = 4)
   }
 
   fun checkForUpdates() {
