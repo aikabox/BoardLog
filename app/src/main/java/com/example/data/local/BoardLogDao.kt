@@ -9,35 +9,153 @@ import com.example.domain.model.ParsedMatchGroup
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 
+data class LedgerWithStatsRow(
+  val id: Long,
+  val name: String,
+  val linkedExcelUri: String?,
+  val linkedExcelName: String?,
+  val lastExportEpochMs: Long?,
+  val lastSyncHash: String?,
+  val lastSyncEpochMs: Long?,
+  val currentContentHash: String?,
+  val createdAt: Long,
+  val matchCount: Int,
+  val eveningCount: Int,
+  val playerCount: Int,
+)
+
 @Dao
 interface BoardLogDao {
 
-  @Query("SELECT * FROM games ORDER BY name COLLATE NOCASE ASC")
-  fun observeGames(): Flow<List<GameEntity>>
+  @Query(
+    """
+    SELECT l.id, l.name, l.linkedExcelUri, l.linkedExcelName, l.lastExportEpochMs,
+      l.lastSyncHash, l.lastSyncEpochMs, l.currentContentHash, l.createdAt,
+      (SELECT COUNT(*) FROM matches m WHERE m.ledgerId = l.id) AS matchCount,
+      (SELECT COUNT(DISTINCT m.eveningCode) FROM matches m WHERE m.ledgerId = l.id) AS eveningCount,
+      (SELECT COUNT(*) FROM players p WHERE p.ledgerId = l.id) AS playerCount
+    FROM ledgers l
+    ORDER BY l.createdAt ASC, l.id ASC
+    """
+  )
+  fun observeLedgersWithStats(): Flow<List<LedgerWithStatsRow>>
 
-  @Query("SELECT * FROM players ORDER BY name COLLATE NOCASE ASC")
-  fun observePlayers(): Flow<List<PlayerEntity>>
+  @Query("SELECT * FROM ledgers ORDER BY createdAt ASC, id ASC")
+  suspend fun getAllLedgersOnce(): List<LedgerEntity>
 
-  @Query("SELECT * FROM matches ORDER BY numericOrder DESC, id DESC")
-  fun observeMatches(): Flow<List<MatchEntity>>
+  @Query("SELECT * FROM ledgers WHERE id = :ledgerId")
+  suspend fun getLedgerByIdOnce(ledgerId: Long): LedgerEntity?
 
-  @Query("SELECT * FROM match_entries ORDER BY id ASC")
-  fun observeMatchEntries(): Flow<List<MatchEntryEntity>>
+  @Insert(onConflict = OnConflictStrategy.ABORT)
+  suspend fun insertLedger(ledger: LedgerEntity): Long
 
-  @Query("SELECT COUNT(*) FROM matches")
-  fun observeMatchCount(): Flow<Int>
+  @Query("UPDATE ledgers SET name = :newName WHERE id = :ledgerId")
+  suspend fun updateLedgerName(ledgerId: Long, newName: String)
 
-  @Query("SELECT * FROM games")
-  suspend fun getAllGamesOnce(): List<GameEntity>
+  @Query(
+    """
+    UPDATE ledgers
+    SET linkedExcelUri = :uri,
+        linkedExcelName = :name,
+        lastSyncHash = :syncHash,
+        lastSyncEpochMs = :syncMs,
+        currentContentHash = :contentHash
+    WHERE id = :ledgerId
+    """
+  )
+  suspend fun updateLedgerImportedExcel(
+    ledgerId: Long,
+    uri: String?,
+    name: String,
+    syncHash: String,
+    syncMs: Long,
+    contentHash: String,
+  )
 
-  @Query("SELECT * FROM players")
-  suspend fun getAllPlayersOnce(): List<PlayerEntity>
+  @Query(
+    """
+    UPDATE ledgers
+    SET linkedExcelUri = :uri,
+        linkedExcelName = :name,
+        lastExportEpochMs = :exportMs,
+        lastSyncHash = :syncHash,
+        lastSyncEpochMs = :exportMs,
+        currentContentHash = :contentHash
+    WHERE id = :ledgerId
+    """
+  )
+  suspend fun updateLedgerExportedExcel(
+    ledgerId: Long,
+    uri: String,
+    name: String,
+    exportMs: Long,
+    syncHash: String,
+    contentHash: String,
+  )
 
-  @Query("SELECT * FROM matches ORDER BY numericOrder ASC, id ASC")
-  suspend fun getAllMatchesOrderedOnce(): List<MatchEntity>
+  @Query(
+    """
+    UPDATE ledgers
+    SET linkedExcelUri = :uri,
+        linkedExcelName = :name,
+        lastExportEpochMs = :exportMs,
+        lastSyncHash = :syncHash,
+        lastSyncEpochMs = :syncMs
+    WHERE id = :ledgerId
+    """
+  )
+  suspend fun restoreLegacyExcelMetadata(
+    ledgerId: Long,
+    uri: String?,
+    name: String?,
+    exportMs: Long?,
+    syncHash: String?,
+    syncMs: Long?,
+  )
 
-  @Query("SELECT * FROM match_entries ORDER BY id ASC")
-  suspend fun getAllEntriesOnce(): List<MatchEntryEntity>
+  @Query("UPDATE ledgers SET currentContentHash = :contentHash WHERE id = :ledgerId")
+  suspend fun updateLedgerContentHash(ledgerId: Long, contentHash: String)
+
+  @Query("DELETE FROM ledgers WHERE id = :ledgerId")
+  suspend fun deleteLedgerById(ledgerId: Long)
+
+  @Query("SELECT * FROM games WHERE ledgerId = :ledgerId ORDER BY name COLLATE NOCASE ASC")
+  fun observeGames(ledgerId: Long): Flow<List<GameEntity>>
+
+  @Query("SELECT * FROM players WHERE ledgerId = :ledgerId ORDER BY name COLLATE NOCASE ASC")
+  fun observePlayers(ledgerId: Long): Flow<List<PlayerEntity>>
+
+  @Query("SELECT * FROM matches WHERE ledgerId = :ledgerId ORDER BY numericOrder DESC, id DESC")
+  fun observeMatches(ledgerId: Long): Flow<List<MatchEntity>>
+
+  @Query(
+    """
+    SELECT me.* FROM match_entries me
+    INNER JOIN matches m ON me.matchId = m.id
+    WHERE m.ledgerId = :ledgerId
+    ORDER BY me.id ASC
+    """
+  )
+  fun observeMatchEntries(ledgerId: Long): Flow<List<MatchEntryEntity>>
+
+  @Query("SELECT * FROM games WHERE ledgerId = :ledgerId")
+  suspend fun getAllGamesOnce(ledgerId: Long): List<GameEntity>
+
+  @Query("SELECT * FROM players WHERE ledgerId = :ledgerId")
+  suspend fun getAllPlayersOnce(ledgerId: Long): List<PlayerEntity>
+
+  @Query("SELECT * FROM matches WHERE ledgerId = :ledgerId ORDER BY numericOrder ASC, id ASC")
+  suspend fun getAllMatchesOrderedOnce(ledgerId: Long): List<MatchEntity>
+
+  @Query(
+    """
+    SELECT me.* FROM match_entries me
+    INNER JOIN matches m ON me.matchId = m.id
+    WHERE m.ledgerId = :ledgerId
+    ORDER BY me.id ASC
+    """
+  )
+  suspend fun getAllEntriesOnce(ledgerId: Long): List<MatchEntryEntity>
 
   @Insert(onConflict = OnConflictStrategy.ABORT)
   suspend fun insertGame(game: GameEntity): Long
@@ -87,27 +205,27 @@ interface BoardLogDao {
   @Query("UPDATE players SET colorHex = :colorHex WHERE id = :playerId")
   suspend fun updatePlayerColor(playerId: Long, colorHex: String?)
 
-  @Query("DELETE FROM match_entries")
-  suspend fun clearMatchEntries()
+  @Query("DELETE FROM match_entries WHERE matchId IN (SELECT id FROM matches WHERE ledgerId = :ledgerId)")
+  suspend fun clearMatchEntriesForLedger(ledgerId: Long)
 
-  @Query("DELETE FROM matches")
-  suspend fun clearMatches()
+  @Query("DELETE FROM matches WHERE ledgerId = :ledgerId")
+  suspend fun clearMatchesForLedger(ledgerId: Long)
 
-  @Query("DELETE FROM games")
-  suspend fun clearGames()
+  @Query("DELETE FROM games WHERE ledgerId = :ledgerId")
+  suspend fun clearGamesForLedger(ledgerId: Long)
 
-  @Query("DELETE FROM players")
-  suspend fun clearPlayers()
+  @Query("DELETE FROM players WHERE ledgerId = :ledgerId")
+  suspend fun clearPlayersForLedger(ledgerId: Long)
 
   @Transaction
-  suspend fun replaceAllFromImport(parsedMatches: List<ParsedMatchGroup>) {
+  suspend fun replaceAllFromImport(ledgerId: Long, parsedMatches: List<ParsedMatchGroup>) {
     val existingColorsByName =
-      getAllPlayersOnce().associate { it.name.trim().lowercase(Locale.ROOT) to it.colorHex }
+      getAllPlayersOnce(ledgerId).associate { it.name.trim().lowercase(Locale.ROOT) to it.colorHex }
 
-    clearMatchEntries()
-    clearMatches()
-    clearGames()
-    clearPlayers()
+    clearMatchEntriesForLedger(ledgerId)
+    clearMatchesForLedger(ledgerId)
+    clearGamesForLedger(ledgerId)
+    clearPlayersForLedger(ledgerId)
 
     val gameIdsByLower = HashMap<String, Long>()
     val playerIdsByLower = HashMap<String, Long>()
@@ -116,7 +234,7 @@ interface BoardLogDao {
       val gameKey = group.gameName.trim().lowercase(Locale.ROOT)
       val gameId =
         gameIdsByLower.getOrPut(gameKey) {
-          insertGame(GameEntity(name = group.gameName.trim()))
+          insertGame(GameEntity(ledgerId = ledgerId, name = group.gameName.trim()))
         }
 
       val matchOrder = CodeFormatter.extractNumericOrder(group.matchCode, fallback = index + 1)
@@ -125,6 +243,7 @@ interface BoardLogDao {
       val matchId =
         insertMatch(
           MatchEntity(
+            ledgerId = ledgerId,
             matchCode = group.matchCode.trim(),
             eveningCode = group.eveningCode.trim(),
             eveningOrder = eveningOrder,
@@ -141,6 +260,7 @@ interface BoardLogDao {
             playerIdsByLower.getOrPut(playerKey) {
               insertPlayer(
                 PlayerEntity(
+                  ledgerId = ledgerId,
                   name = entry.playerName.trim(),
                   colorHex = existingColorsByName[playerKey],
                 )
@@ -155,11 +275,9 @@ interface BoardLogDao {
   @Transaction
   suspend fun applyRenumberUpdates(updates: List<RenumberedMatchUpdate>) {
     if (updates.isEmpty()) return
-    // Phase 1: assign collision-free temporary matchCodes so UNIQUE(matchCode) never fails
     updates.forEach { upd ->
       updateTempMatchCode(upd.id, "__TMP_REINDEX__${upd.id}")
     }
-    // Phase 2: apply final sequential codes & orders
     updates.forEach { upd ->
       updateMatchOrdering(
         matchId = upd.id,
@@ -173,6 +291,7 @@ interface BoardLogDao {
 
   @Transaction
   suspend fun saveMatchWithTarget(
+    ledgerId: Long,
     existingMatchId: Long?,
     target: MatchTargetEvening,
     gameId: Long,
@@ -181,7 +300,7 @@ interface BoardLogDao {
   ): String {
     val cleanNotes = notes?.trim()?.takeIf { it.isNotEmpty() }
     val snapshots =
-      getAllMatchesOrderedOnce().map {
+      getAllMatchesOrderedOnce(ledgerId).map {
         MatchOrderingSnapshot(
           id = it.id,
           matchCode = it.matchCode,
@@ -197,6 +316,7 @@ interface BoardLogDao {
       val newMatchId =
         insertMatch(
           MatchEntity(
+            ledgerId = ledgerId,
             matchCode = plan.newMatchCode,
             eveningCode = plan.newEveningCode,
             eveningOrder = plan.newEveningOrder,
@@ -243,9 +363,9 @@ interface BoardLogDao {
   }
 
   @Transaction
-  suspend fun deleteMatchAndRenumber(matchId: Long) {
+  suspend fun deleteMatchAndRenumber(ledgerId: Long, matchId: Long) {
     val snapshots =
-      getAllMatchesOrderedOnce().map {
+      getAllMatchesOrderedOnce(ledgerId).map {
         MatchOrderingSnapshot(
           id = it.id,
           matchCode = it.matchCode,

@@ -37,10 +37,29 @@ sealed interface ExcelParseResult {
   data class Error(val message: String) : ExcelParseResult
 }
 
+enum class ExcelSyncStatus {
+  SYNCED,
+  OUT_OF_SYNC,
+  NO_FILE_LINKED,
+}
+
 data class ExcelHistoryState(
   val lastUriString: String? = null,
   val lastFileName: String? = null,
   val lastExportEpochMs: Long? = null,
+  val lastSyncHash: String? = null,
+  val lastSyncEpochMs: Long? = null,
+)
+
+data class LedgerSummary(
+  val id: Long,
+  val name: String,
+  val excelHistory: ExcelHistoryState = ExcelHistoryState(),
+  val matchCount: Int = 0,
+  val eveningCount: Int = 0,
+  val playerCount: Int = 0,
+  val syncStatus: ExcelSyncStatus = ExcelSyncStatus.NO_FILE_LINKED,
+  val createdAt: Long = 0L,
 )
 
 data class MatchParticipantDetail(val playerId: Long, val playerName: String, val won: Boolean)

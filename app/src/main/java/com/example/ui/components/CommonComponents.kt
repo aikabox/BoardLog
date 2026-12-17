@@ -225,18 +225,25 @@ fun StatMiniCard(
 @Composable
 fun ExcelImportPreviewDialog(
   preview: ExcelImportPreview,
+  createsNewLedger: Boolean,
   hasExistingData: Boolean,
   existingMatchesCount: Int,
   onBackupFirst: () -> Unit,
-  onConfirmOverwrite: () -> Unit,
+  onConfirmOverwrite: (newLedgerName: String?) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val suggestedName =
+    remember(preview.fileName) {
+      preview.fileName.substringBeforeLast('.', preview.fileName).trim().ifEmpty { "Nuovo registro" }
+    }
+  var newLedgerName by remember(preview.fileName, createsNewLedger) { mutableStateOf(suggestedName) }
+
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = SlateSurface,
     title = {
       Text(
-        text = "Anteprima importazione",
+        text = if (createsNewLedger) "Nuovo registro da .xlsx" else "Anteprima importazione",
         style = MaterialTheme.typography.headlineSmall,
       )
     },
@@ -247,6 +254,15 @@ fun ExcelImportPreviewDialog(
           style = MaterialTheme.typography.labelLarge,
           color = AmberGold,
         )
+        if (createsNewLedger) {
+          OutlinedTextField(
+            value = newLedgerName,
+            onValueChange = { newLedgerName = it },
+            label = { Text("Nome del registro") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("import_ledger_name_input"),
+          )
+        }
         Row(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxWidth(),
@@ -288,7 +304,7 @@ fun ExcelImportPreviewDialog(
             }
           }
         }
-        if (hasExistingData) {
+        if (!createsNewLedger && hasExistingData) {
           Surface(
             color = AmberContainer,
             shape = RoundedCornerShape(10.dp),
@@ -307,7 +323,7 @@ fun ExcelImportPreviewDialog(
               Spacer(modifier = Modifier.width(8.dp))
               Text(
                 text =
-                  "Tutti i dati presenti nell'app ($existingMatchesCount partite) verranno sovrascritti. Vuoi effettuare prima un backup?",
+                  "Tutti i dati di questo registro ($existingMatchesCount partite) verranno sovrascritti. Vuoi effettuare prima un backup?",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
               )
@@ -317,7 +333,7 @@ fun ExcelImportPreviewDialog(
       }
     },
     confirmButton = {
-      if (hasExistingData) {
+      if (!createsNewLedger && hasExistingData) {
         Column(
           verticalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxWidth(),
@@ -332,7 +348,7 @@ fun ExcelImportPreviewDialog(
             Text("Fai prima un backup (.xlsx)")
           }
           OutlinedButton(
-            onClick = onConfirmOverwrite,
+            onClick = { onConfirmOverwrite(null) },
             border = BorderStroke(1.dp, CoralRivalry.copy(alpha = 0.55f)),
             modifier = Modifier.fillMaxWidth().testTag("confirm_import_button"),
           ) {
@@ -347,16 +363,17 @@ fun ExcelImportPreviewDialog(
         }
       } else {
         Button(
-          onClick = onConfirmOverwrite,
+          onClick = { onConfirmOverwrite(if (createsNewLedger) newLedgerName.trim() else null) },
+          enabled = !createsNewLedger || newLedgerName.trim().isNotEmpty(),
           colors = ButtonDefaults.buttonColors(containerColor = AmberGold),
           modifier = Modifier.testTag("confirm_import_button"),
         ) {
-          Text("Importa registro")
+          Text(if (createsNewLedger) "Crea e importa" else "Importa registro")
         }
       }
     },
     dismissButton =
-      if (!hasExistingData) {
+      if (createsNewLedger || !hasExistingData) {
         {
           TextButton(onClick = onDismiss) {
             Text("Annulla")

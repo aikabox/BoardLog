@@ -12,23 +12,31 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.PublishedWithChanges
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SyncProblem
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -44,6 +52,7 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -57,9 +66,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -72,6 +84,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.local.MatchTargetEvening
+import com.example.domain.model.ExcelSyncStatus
 import com.example.domain.model.MatchDetail
 import com.example.ui.components.ExcelImportPreviewDialog
 import com.example.ui.components.ExportOptionsDialog
@@ -86,11 +99,15 @@ import com.example.ui.screens.WelcomeScreen
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.BoardLogTheme
+import com.example.ui.theme.EmeraldSync
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.OnAmber
 import com.example.ui.theme.SlateSurface
 import com.example.ui.viewmodel.BoardLogViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,6 +140,8 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
   var isMatchEditorOpen by remember { mutableStateOf(false) }
   var editingMatch by remember { mutableStateOf<MatchDetail?>(null) }
   var initialEveningTarget by remember { mutableStateOf<MatchTargetEvening?>(null) }
+  var showSyncStatusDialog by remember { mutableStateOf(false) }
+  var pickCreatesNewLedger by remember { mutableStateOf(false) }
 
   val xlsxMimeTypes =
     remember {
@@ -135,7 +154,7 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
 
   val importPicker =
     rememberLauncherForActivityResult(OpenDocument()) { uri ->
-      uri?.let { viewModel.onExcelFilePickedForImport(it) }
+      uri?.let { viewModel.onExcelFilePickedForImport(it, createNewLedger = pickCreatesNewLedger) }
     }
 
   val overwriteExistingPicker =
@@ -165,10 +184,20 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
         }
       }
 
-      !uiState.hasData && !uiState.bypassWelcomeForEmptySession -> {
+      uiState.isLedgerHubOpen -> {
         WelcomeScreen(
-          onImportExcel = { importPicker.launch(xlsxMimeTypes) },
-          onStartEmpty = { viewModel.startEmptySession() },
+          ledgers = uiState.ledgers,
+          activeLedgerId = uiState.activeLedger?.id,
+          canNavigateBack = uiState.activeLedger != null,
+          onBack = { viewModel.closeLedgerHub() },
+          onSelectLedger = { id -> viewModel.selectLedger(id) },
+          onCreateEmptyLedger = { name -> viewModel.createEmptyLedger(name) },
+          onImportExcelAsNewLedger = {
+            pickCreatesNewLedger = true
+            importPicker.launch(xlsxMimeTypes)
+          },
+          onRenameLedger = { id, newName -> viewModel.renameLedger(id, newName) },
+          onDeleteLedger = { id -> viewModel.deleteLedger(id) },
         )
       }
 
@@ -211,7 +240,10 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
             uiState = uiState,
             onBack = { navController.popBackStack() },
             onExportExcel = { viewModel.openExportOptions(forBackupBeforeImport = false) },
-            onImportExcel = { importPicker.launch(xlsxMimeTypes) },
+            onImportExcel = {
+              pickCreatesNewLedger = false
+              importPicker.launch(xlsxMimeTypes)
+            },
             onChangeMinMatches = { viewModel.setMinMatchesForTrophies(it) },
             onCheckForUpdates = { viewModel.checkForUpdates() },
             onDownloadUpdate = { release, onReady -> viewModel.downloadUpdate(release, onReady) },
@@ -265,37 +297,82 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
                 topBar = {
                   TopAppBar(
                     title = {
-                      if (currentRoute == Routes.DASHBOARD) {
-                        Row(verticalAlignment = Alignment.Bottom) {
+                      val activeLedgerName =
+                        uiState.activeLedger?.name ?: stringResource(R.string.app_name)
+                      val tabSubtitle =
+                        when (currentRoute) {
+                          Routes.DASHBOARD -> "Home • v${BuildConfig.VERSION_NAME}"
+                          Routes.STATS -> "Statistiche"
+                          Routes.EVENINGS -> "Serate"
+                          Routes.CATALOG -> "Catalogo"
+                          else -> "v${BuildConfig.VERSION_NAME}"
+                        }
+                      Surface(
+                        onClick = { viewModel.openLedgerHub() },
+                        color = Color.Transparent,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("ledger_switcher_button"),
+                      ) {
+                        Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+                          Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                              text = activeLedgerName,
+                              style = MaterialTheme.typography.titleLarge,
+                              color = MaterialTheme.colorScheme.onBackground,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                              modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Icon(
+                              imageVector = Icons.Filled.ArrowDropDown,
+                              contentDescription = "Cambia registro",
+                              tint = AmberGold,
+                              modifier = Modifier.size(22.dp),
+                            )
+                          }
                           Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.headlineSmall,
-                          )
-                          Spacer(modifier = Modifier.width(6.dp))
-                          Text(
-                            text = "v${BuildConfig.VERSION_NAME}",
+                            text = tabSubtitle,
                             style =
-                              MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = MonoFontFamily
-                              ),
+                              MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 3.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                           )
                         }
-                      } else {
-                        Text(
-                          text =
-                            when (currentRoute) {
-                              Routes.STATS -> "Statistiche"
-                              Routes.EVENINGS -> "Serate"
-                              Routes.CATALOG -> "Catalogo"
-                              else -> stringResource(R.string.app_name)
-                            },
-                          style = MaterialTheme.typography.headlineSmall,
-                        )
                       }
                     },
                     actions = {
+                      val syncIcon =
+                        when (uiState.excelSyncStatus) {
+                          ExcelSyncStatus.SYNCED -> Icons.Filled.PublishedWithChanges
+                          ExcelSyncStatus.OUT_OF_SYNC,
+                          ExcelSyncStatus.NO_FILE_LINKED -> Icons.Filled.SyncProblem
+                        }
+                      val syncTint =
+                        when (uiState.excelSyncStatus) {
+                          ExcelSyncStatus.SYNCED -> EmeraldSync
+                          ExcelSyncStatus.OUT_OF_SYNC -> AmberGold
+                          ExcelSyncStatus.NO_FILE_LINKED ->
+                            if (uiState.hasData) AmberGold
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                      val syncDesc =
+                        when (uiState.excelSyncStatus) {
+                          ExcelSyncStatus.SYNCED -> "Database e file .xlsx allineati"
+                          ExcelSyncStatus.OUT_OF_SYNC -> "Database e file .xlsx non allineati"
+                          ExcelSyncStatus.NO_FILE_LINKED -> "Nessun file .xlsx collegato"
+                        }
+                      IconButton(
+                        onClick = { showSyncStatusDialog = true },
+                        modifier = Modifier.testTag("excel_sync_status_button"),
+                      ) {
+                        Icon(
+                          imageVector = syncIcon,
+                          contentDescription = syncDesc,
+                          tint = syncTint,
+                        )
+                      }
                       IconButton(
                         onClick = { navController.navigate(Routes.SETTINGS) },
                         modifier = Modifier.testTag("settings_icon_button"),
@@ -478,8 +555,15 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
         onOverwriteLastFile = { viewModel.overwriteLastKnownFile() },
         onPickExistingFileToOverwrite = { overwriteExistingPicker.launch(xlsxMimeTypes) },
         onCreateNewFile = {
+          val baseName =
+            uiState.activeLedger?.name
+              ?.trim()
+              ?.replace(Regex("[^a-zA-Z0-9._-]+"), "_")
+              ?.trim('_')
+              ?.takeIf { it.isNotEmpty() }
+              ?: "BoardLog"
           val defaultName =
-            if (uiState.pendingImportAfterBackup) "BoardLog_backup.xlsx" else "BoardLog.xlsx"
+            if (uiState.pendingImportAfterBackup) "${baseName}_backup.xlsx" else "$baseName.xlsx"
           createNewExcelPicker.launch(defaultName)
         },
         onDismiss = { viewModel.dismissExportOptions() },
@@ -488,13 +572,107 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
       uiState.pendingImportPreview?.let { preview ->
         ExcelImportPreviewDialog(
           preview = preview,
+          createsNewLedger = uiState.pendingImportCreatesNewLedger,
           hasExistingData = uiState.hasData,
           existingMatchesCount = uiState.matches.size,
           onBackupFirst = { viewModel.openExportOptions(forBackupBeforeImport = true) },
-          onConfirmOverwrite = { viewModel.confirmImportNow() },
+          onConfirmOverwrite = { newLedgerName -> viewModel.confirmImportNow(newLedgerName) },
           onDismiss = { viewModel.dismissImportPreview() },
         )
       }
+    }
+
+    if (showSyncStatusDialog) {
+      val syncColor =
+        when (uiState.excelSyncStatus) {
+          ExcelSyncStatus.SYNCED -> EmeraldSync
+          ExcelSyncStatus.OUT_OF_SYNC -> AmberGold
+          ExcelSyncStatus.NO_FILE_LINKED ->
+            if (uiState.hasData) AmberGold else MaterialTheme.colorScheme.onSurfaceVariant
+        }
+      val syncIcon =
+        when (uiState.excelSyncStatus) {
+          ExcelSyncStatus.SYNCED -> Icons.Filled.PublishedWithChanges
+          ExcelSyncStatus.OUT_OF_SYNC,
+          ExcelSyncStatus.NO_FILE_LINKED -> Icons.Filled.SyncProblem
+        }
+      val syncDateStr =
+        uiState.excelHistory.lastSyncEpochMs?.let { ts ->
+          SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALIAN).format(Date(ts))
+        }
+      AlertDialog(
+        onDismissRequest = { showSyncStatusDialog = false },
+        containerColor = SlateSurface,
+        title = {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = syncIcon,
+              contentDescription = null,
+              tint = syncColor,
+              modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text("Stato file .xlsx")
+          }
+        },
+        text = {
+          Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            Text(
+              text =
+                when (uiState.excelSyncStatus) {
+                  ExcelSyncStatus.SYNCED ->
+                    "Il database interno e il file .xlsx risultano allineati."
+                  ExcelSyncStatus.OUT_OF_SYNC ->
+                    "Il database interno contiene modifiche non ancora esportate nel file .xlsx."
+                  ExcelSyncStatus.NO_FILE_LINKED ->
+                    "Nessun file .xlsx ancora collegato o esportato."
+                },
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = syncColor,
+            )
+            if (!uiState.excelHistory.lastFileName.isNullOrBlank()) {
+              Text(
+                text = "File collegato: ${uiState.excelHistory.lastFileName}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+            if (syncDateStr != null) {
+              Text(
+                text = "Ultimo allineamento: $syncDateStr",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        },
+        confirmButton = {
+          if (uiState.excelSyncStatus == ExcelSyncStatus.SYNCED) {
+            TextButton(
+              onClick = {
+                showSyncStatusDialog = false
+                viewModel.openExportOptions(forBackupBeforeImport = false)
+              }
+            ) {
+              Text("Esporta ora")
+            }
+          } else {
+            Button(
+              onClick = {
+                showSyncStatusDialog = false
+                viewModel.openExportOptions(forBackupBeforeImport = false)
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = AmberGold),
+            ) {
+              Text("Esporta .xlsx")
+            }
+          }
+        },
+        dismissButton = {
+          TextButton(onClick = { showSyncStatusDialog = false }) { Text("Chiudi") }
+        },
+      )
     }
 
     uiState.errorMessage?.let { error ->

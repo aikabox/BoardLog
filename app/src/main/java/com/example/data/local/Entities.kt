@@ -6,30 +6,81 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(
-  tableName = "games",
+  tableName = "ledgers",
   indices = [Index(value = ["name"], unique = true)],
+)
+data class LedgerEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val name: String,
+  val linkedExcelUri: String? = null,
+  val linkedExcelName: String? = null,
+  val lastExportEpochMs: Long? = null,
+  val lastSyncHash: String? = null,
+  val lastSyncEpochMs: Long? = null,
+  val currentContentHash: String? = null,
+  val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(
+  tableName = "games",
+  foreignKeys =
+    [
+      ForeignKey(
+        entity = LedgerEntity::class,
+        parentColumns = ["id"],
+        childColumns = ["ledgerId"],
+        onDelete = ForeignKey.CASCADE,
+      )
+    ],
+  indices = [Index(value = ["ledgerId", "name"], unique = true), Index(value = ["ledgerId"])],
 )
 data class GameEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val ledgerId: Long = 1L,
   val name: String,
 )
 
 @Entity(
   tableName = "players",
-  indices = [Index(value = ["name"], unique = true)],
+  foreignKeys =
+    [
+      ForeignKey(
+        entity = LedgerEntity::class,
+        parentColumns = ["id"],
+        childColumns = ["ledgerId"],
+        onDelete = ForeignKey.CASCADE,
+      )
+    ],
+  indices = [Index(value = ["ledgerId", "name"], unique = true), Index(value = ["ledgerId"])],
 )
 data class PlayerEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val ledgerId: Long = 1L,
   val name: String,
   val colorHex: String? = null,
 )
 
 @Entity(
   tableName = "matches",
-  indices = [Index(value = ["matchCode"], unique = true), Index(value = ["gameId"])],
+  foreignKeys =
+    [
+      ForeignKey(
+        entity = LedgerEntity::class,
+        parentColumns = ["id"],
+        childColumns = ["ledgerId"],
+        onDelete = ForeignKey.CASCADE,
+      )
+    ],
+  indices =
+    [
+      Index(value = ["ledgerId", "matchCode"], unique = true),
+      Index(value = ["ledgerId"]),
+      Index(value = ["gameId"]),
+    ],
 )
 data class MatchEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val ledgerId: Long = 1L,
   val matchCode: String,
   val eveningCode: String,
   val eveningOrder: Int,

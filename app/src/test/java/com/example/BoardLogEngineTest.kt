@@ -5,6 +5,7 @@ import com.example.data.local.CodeFormatter
 import com.example.data.local.CodeRenumberEngine
 import com.example.data.local.MatchOrderingSnapshot
 import com.example.data.local.MatchTargetEvening
+import com.example.data.local.SyncFingerprint
 import com.example.data.update.AppUpdateParser
 import com.example.domain.model.ExcelParseResult
 import com.example.domain.model.ExcelRowRecord
@@ -377,5 +378,43 @@ class BoardLogEngineTest {
     assertEquals("P0003", shifted2.matchCode)
     assertEquals("S003", shifted3.eveningCode)
     assertEquals("P0004", shifted3.matchCode)
+  }
+
+  @Test
+  fun `sync fingerprint is order independent and detects match or player mutations`() {
+    val players = listOf(PlayerSummary(1L, "Mario"), PlayerSummary(2L, "Luca"))
+    val m1 =
+      MatchDetail(
+        1L,
+        "P0001",
+        "S001",
+        10L,
+        "Agricola",
+        null,
+        1,
+        listOf(MatchParticipantDetail(1L, "Mario", true), MatchParticipantDetail(2L, "Luca", false)),
+      )
+    val m2 =
+      MatchDetail(
+        2L,
+        "P0002",
+        "S001",
+        20L,
+        "Catan",
+        "Nota",
+        2,
+        listOf(MatchParticipantDetail(2L, "Luca", true), MatchParticipantDetail(1L, "Mario", false)),
+      )
+
+    val ascHash = SyncFingerprint.compute(listOf(m1, m2), players)
+    val descHash = SyncFingerprint.compute(listOf(m2, m1), players.reversed())
+    assertEquals(ascHash, descHash)
+
+    // Changing a note or adding a player must alter the fingerprint
+    val editedNoteHash = SyncFingerprint.compute(listOf(m1.copy(notes = "Modificata"), m2), players)
+    assertFalse(ascHash == editedNoteHash)
+
+    val addedPlayerHash = SyncFingerprint.compute(listOf(m1, m2), players + PlayerSummary(3L, "Anna"))
+    assertFalse(ascHash == addedPlayerHash)
   }
 }

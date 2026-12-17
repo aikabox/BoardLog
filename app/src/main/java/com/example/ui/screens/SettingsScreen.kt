@@ -162,6 +162,13 @@ fun SettingsScreen(
         ) {
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Archiviazione locale", style = MaterialTheme.typography.titleMedium)
+            uiState.activeLedger?.let { ledger ->
+              Text(
+                text = "Registro attivo: ${ledger.name}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
             Text(
               text = "L'app salva e aggiorna le partite nel database interno del dispositivo.",
               style = MaterialTheme.typography.bodySmall,

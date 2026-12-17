@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.local.BoardLogDatabase
 import com.example.data.local.BoardLogPreferences
+import com.example.data.local.MatchTargetEvening
+import com.example.data.local.SyncFingerprint
 import com.example.data.repository.BoardLogRepository
 import com.example.data.update.AppUpdateManager
 import com.example.data.update.AppUpdateState
@@ -16,9 +18,11 @@ import com.example.domain.model.EveningSummary
 import com.example.domain.model.ExcelHistoryState
 import com.example.domain.model.ExcelImportPreview
 import com.example.domain.model.ExcelParseResult
+import com.example.domain.model.ExcelSyncStatus
 import com.example.domain.model.GameFrequencyStats
 import com.example.domain.model.GameSummary
 import com.example.domain.model.HeadToHeadStats
+import com.example.domain.model.LedgerSummary
 import com.example.domain.model.MatchDetail
 import com.example.domain.model.PlayerStats
 import com.example.domain.model.PlayerSummary
@@ -26,19 +30,24 @@ import com.example.domain.model.TrophyAward
 import com.example.domain.stats.StatsEngine
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class BoardLogUiState(
   val isLoadingInitial: Boolean = true,
+  val ledgers: List<LedgerSummary> = emptyList(),
+  val activeLedger: LedgerSummary? = null,
+  val isLedgerHubOpen: Boolean = false,
   val hasData: Boolean = false,
-  val bypassWelcomeForEmptySession: Boolean = false,
   val matches: List<MatchDetail> = emptyList(),
   val games: List<GameSummary> = emptyList(),
   val players: List<PlayerSummary> = emptyList(),
@@ -53,9 +62,11 @@ data class BoardLogUiState(
   val eveningFilterGameId: Long? = null,
   val eveningFilterPlayerIds: Set<Long> = emptySet(),
   val excelHistory: ExcelHistoryState = ExcelHistoryState(),
+  val excelSyncStatus: ExcelSyncStatus = ExcelSyncStatus.NO_FILE_LINKED,
   val minMatchesForTrophies: Int = 3,
   val pendingImportPreview: ExcelImportPreview? = null,
   val pendingImportUri: Uri? = null,
+  val pendingImportCreatesNewLedger: Boolean = false,
   val showExportOptionsDialog: Boolean = false,
   val pendingImportAfterBackup: Boolean = false,
   val appUpdateState: AppUpdateState = AppUpdateState.Idle,
@@ -65,19 +76,29 @@ data class BoardLogUiState(
 )
 
 private data class TransientState(
-  val bypassWelcome: Boolean = false,
+  val isInitialized: Boolean = false,
+  val isLedgerHubOpen: Boolean = false,
   val h2hPlayerAId: Long? = null,
   val h2hPlayerBId: Long? = null,
   val eveningFilterGameId: Long? = null,
   val eveningFilterPlayerIds: Set<Long> = emptySet(),
   val pendingImportPreview: ExcelImportPreview? = null,
   val pendingImportUri: Uri? = null,
+  val pendingImportCreatesNewLedger: Boolean = false,
   val showExportOptionsDialog: Boolean = false,
   val pendingImportAfterBackup: Boolean = false,
   val appUpdateState: AppUpdateState = AppUpdateState.Idle,
   val isBusy: Boolean = false,
   val errorMessage: String? = null,
   val snackbarMessage: String? = null,
+)
+
+private data class LedgerDataSnapshot(
+  val ledgers: List<LedgerSummary>,
+  val activeLedger: LedgerSummary?,
+  val matches: List<MatchDetail>,
+  val games: List<GameSummary>,
+  val players: List<PlayerSummary>,
 )
 
 class BoardLogViewModel(application: Application) : AndroidViewModel(application) {
@@ -94,25 +115,44 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
 
   private val transient = MutableStateFlow(TransientState())
 
-  private val coreDataFlow =
-    combine(
-      repository.matchesFlow,
-      repository.gamesFlow,
-      repository.playersFlow,
-      repository.excelHistoryFlow,
-      repository.minMatchesForTrophiesFlow,
-    ) { matches, games, players, excelHistory, minThreshold ->
-      CoreSnapshot(matches, games, players, excelHistory, minThreshold)
+  init {
+    viewModelScope.launch {
+      repository.initializeLedgersIfNeeded()
+      transient.update { it.copy(isInitialized = true) }
     }
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private val activeLedgerDataFlow =
+    combine(repository.ledgersFlow, repository.activeLedgerIdFlow) { ledgers, activeId ->
+        val active = ledgers.firstOrNull { it.id == activeId } ?: ledgers.firstOrNull()
+        ledgers to active
+      }
+      .flatMapLatest { (ledgers, active) ->
+        if (active == null) {
+          flowOf(LedgerDataSnapshot(ledgers, null, emptyList(), emptyList(), emptyList()))
+        } else {
+          combine(
+            repository.matchesFlow(active.id),
+            repository.gamesFlow(active.id),
+            repository.playersFlow(active.id),
+          ) { matches, games, players ->
+            LedgerDataSnapshot(ledgers, active, matches, games, players)
+          }
+        }
+      }
 
   val uiState: StateFlow<BoardLogUiState> =
-    combine(coreDataFlow, transient) { core, ui ->
+    combine(activeLedgerDataFlow, repository.minMatchesForTrophiesFlow, transient) {
+        core,
+        minThreshold,
+        ui ->
         val playerStats = StatsEngine.computePlayerStats(core.players, core.matches)
         val gameStats = StatsEngine.computeGameFrequency(core.games, core.matches)
         val dustyShelf = StatsEngine.computeDustyShelfGames(gameStats, limit = 5)
         val evenings = StatsEngine.computeEvenings(core.matches)
         val trophies =
-          StatsEngine.computeTrophies(playerStats, core.matches, core.minThreshold)
+          StatsEngine.computeTrophies(playerStats, core.matches, minThreshold)
 
         val resolvedAId =
           ui.h2hPlayerAId?.takeIf { id -> core.players.any { it.id == id } }
@@ -133,10 +173,24 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
         val hasData =
           core.matches.isNotEmpty() || core.games.isNotEmpty() || core.players.isNotEmpty()
 
+        val activeExcel = core.activeLedger?.excelHistory ?: ExcelHistoryState()
+        val currentSyncHash = SyncFingerprint.compute(core.matches, core.players)
+        val hasLinkedFile =
+          !activeExcel.lastFileName.isNullOrBlank() || !activeExcel.lastUriString.isNullOrBlank()
+        val excelSyncStatus =
+          when {
+            !hasLinkedFile -> ExcelSyncStatus.NO_FILE_LINKED
+            activeExcel.lastSyncHash != null && activeExcel.lastSyncHash == currentSyncHash ->
+              ExcelSyncStatus.SYNCED
+            else -> ExcelSyncStatus.OUT_OF_SYNC
+          }
+
         BoardLogUiState(
-          isLoadingInitial = false,
+          isLoadingInitial = !ui.isInitialized,
+          ledgers = core.ledgers,
+          activeLedger = core.activeLedger,
+          isLedgerHubOpen = ui.isLedgerHubOpen || (ui.isInitialized && core.activeLedger == null),
           hasData = hasData,
-          bypassWelcomeForEmptySession = ui.bypassWelcome,
           matches = core.matches,
           games = core.games,
           players = core.players,
@@ -148,13 +202,16 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
           headToHead = h2h,
           h2hPlayerAId = resolvedAId,
           h2hPlayerBId = resolvedBId,
-          eveningFilterGameId = ui.eveningFilterGameId?.takeIf { id -> core.games.any { it.id == id } },
+          eveningFilterGameId =
+            ui.eveningFilterGameId?.takeIf { id -> core.games.any { it.id == id } },
           eveningFilterPlayerIds =
             ui.eveningFilterPlayerIds.filterTo(HashSet()) { id -> core.players.any { it.id == id } },
-          excelHistory = core.excelHistory,
-          minMatchesForTrophies = core.minThreshold,
+          excelHistory = activeExcel,
+          excelSyncStatus = excelSyncStatus,
+          minMatchesForTrophies = minThreshold,
           pendingImportPreview = ui.pendingImportPreview,
           pendingImportUri = ui.pendingImportUri,
+          pendingImportCreatesNewLedger = ui.pendingImportCreatesNewLedger,
           showExportOptionsDialog = ui.showExportOptionsDialog,
           pendingImportAfterBackup = ui.pendingImportAfterBackup,
           appUpdateState = ui.appUpdateState,
@@ -169,11 +226,103 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
         initialValue = BoardLogUiState(isLoadingInitial = true),
       )
 
-  fun startEmptySession() {
-    transient.update { it.copy(bypassWelcome = true) }
+  fun openLedgerHub() {
+    transient.update { it.copy(isLedgerHubOpen = true) }
   }
 
-  fun onExcelFilePickedForImport(uri: Uri) {
+  fun closeLedgerHub() {
+    if (uiState.value.activeLedger == null) return
+    transient.update { it.copy(isLedgerHubOpen = false) }
+  }
+
+  fun selectLedger(ledgerId: Long) {
+    viewModelScope.launch {
+      repository.selectActiveLedger(ledgerId)
+      transient.update {
+        it.copy(
+          isLedgerHubOpen = false,
+          h2hPlayerAId = null,
+          h2hPlayerBId = null,
+          eveningFilterGameId = null,
+          eveningFilterPlayerIds = emptySet(),
+        )
+      }
+    }
+  }
+
+  fun createEmptyLedger(name: String) {
+    viewModelScope.launch {
+      transient.update { it.copy(isBusy = true) }
+      repository
+        .createLedger(name)
+        .onSuccess { ledger ->
+          transient.update {
+            it.copy(
+              isBusy = false,
+              isLedgerHubOpen = false,
+              h2hPlayerAId = null,
+              h2hPlayerBId = null,
+              eveningFilterGameId = null,
+              eveningFilterPlayerIds = emptySet(),
+              snackbarMessage = "Registro '${ledger.name}' creato",
+            )
+          }
+        }
+        .onFailure { err ->
+          transient.update {
+            it.copy(
+              isBusy = false,
+              errorMessage = err.localizedMessage ?: "Errore nella creazione del registro",
+            )
+          }
+        }
+    }
+  }
+
+  fun renameLedger(ledgerId: Long, newName: String) {
+    viewModelScope.launch {
+      repository
+        .renameLedger(ledgerId, newName)
+        .onSuccess {
+          transient.update { it.copy(snackbarMessage = "Registro rinominato") }
+        }
+        .onFailure { err ->
+          transient.update {
+            it.copy(errorMessage = err.localizedMessage ?: "Errore nella rinomina del registro")
+          }
+        }
+    }
+  }
+
+  fun deleteLedger(ledgerId: Long) {
+    viewModelScope.launch {
+      transient.update { it.copy(isBusy = true) }
+      repository
+        .deleteLedger(ledgerId)
+        .onSuccess {
+          transient.update {
+            it.copy(
+              isBusy = false,
+              h2hPlayerAId = null,
+              h2hPlayerBId = null,
+              eveningFilterGameId = null,
+              eveningFilterPlayerIds = emptySet(),
+              snackbarMessage = "Registro eliminato",
+            )
+          }
+        }
+        .onFailure { err ->
+          transient.update {
+            it.copy(
+              isBusy = false,
+              errorMessage = err.localizedMessage ?: "Errore nell'eliminazione del registro",
+            )
+          }
+        }
+    }
+  }
+
+  fun onExcelFilePickedForImport(uri: Uri, createNewLedger: Boolean) {
     viewModelScope.launch {
       transient.update { it.copy(isBusy = true, errorMessage = null) }
       when (val result = repository.parseExcelFromUri(uri)) {
@@ -183,6 +332,7 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
               isBusy = false,
               pendingImportPreview = result.preview,
               pendingImportUri = uri,
+              pendingImportCreatesNewLedger = createNewLedger,
             )
           }
         }
@@ -193,33 +343,77 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  fun confirmImportNow() {
+  fun confirmImportNow(newLedgerName: String? = null) {
     val preview = transient.value.pendingImportPreview ?: return
     val uri = transient.value.pendingImportUri
+    val createsNewLedger = transient.value.pendingImportCreatesNewLedger
     viewModelScope.launch {
       transient.update { it.copy(isBusy = true) }
-      repository
-        .confirmImport(preview, uri)
-        .onSuccess {
-          transient.update {
-            it.copy(
-              isBusy = false,
-              pendingImportPreview = null,
-              pendingImportUri = null,
-              pendingImportAfterBackup = false,
-              bypassWelcome = true,
-              snackbarMessage = "Importate ${preview.matches.size} partite con successo",
-            )
+      if (createsNewLedger) {
+        val desiredName =
+          newLedgerName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: preview.fileName.substringBeforeLast('.', preview.fileName)
+        repository
+          .createLedgerFromImport(desiredName, preview, uri)
+          .onSuccess { ledger ->
+            transient.update {
+              it.copy(
+                isBusy = false,
+                isLedgerHubOpen = false,
+                pendingImportPreview = null,
+                pendingImportUri = null,
+                pendingImportCreatesNewLedger = false,
+                pendingImportAfterBackup = false,
+                h2hPlayerAId = null,
+                h2hPlayerBId = null,
+                eveningFilterGameId = null,
+                eveningFilterPlayerIds = emptySet(),
+                snackbarMessage =
+                  "Creato '${ledger.name}' con ${preview.matches.size} partite",
+              )
+            }
           }
-        }
-        .onFailure { err ->
-          transient.update {
-            it.copy(
-              isBusy = false,
-              errorMessage = err.localizedMessage ?: "Errore durante l'importazione",
-            )
+          .onFailure { err ->
+            transient.update {
+              it.copy(
+                isBusy = false,
+                errorMessage = err.localizedMessage ?: "Errore durante l'importazione",
+              )
+            }
           }
+      } else {
+        val ledgerId = uiState.value.activeLedger?.id
+        if (ledgerId == null) {
+          transient.update { it.copy(isBusy = false) }
+          return@launch
         }
+        repository
+          .confirmImportIntoLedger(ledgerId, preview, uri)
+          .onSuccess {
+            transient.update {
+              it.copy(
+                isBusy = false,
+                pendingImportPreview = null,
+                pendingImportUri = null,
+                pendingImportCreatesNewLedger = false,
+                pendingImportAfterBackup = false,
+                h2hPlayerAId = null,
+                h2hPlayerBId = null,
+                eveningFilterGameId = null,
+                eveningFilterPlayerIds = emptySet(),
+                snackbarMessage = "Importate ${preview.matches.size} partite con successo",
+              )
+            }
+          }
+          .onFailure { err ->
+            transient.update {
+              it.copy(
+                isBusy = false,
+                errorMessage = err.localizedMessage ?: "Errore durante l'importazione",
+              )
+            }
+          }
+      }
     }
   }
 
@@ -228,6 +422,7 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
       it.copy(
         pendingImportPreview = null,
         pendingImportUri = null,
+        pendingImportCreatesNewLedger = false,
         pendingImportAfterBackup = false,
       )
     }
@@ -263,10 +458,11 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun exportToUri(uri: Uri) {
+    val ledgerId = uiState.value.activeLedger?.id ?: return
     viewModelScope.launch {
       transient.update { it.copy(isBusy = true) }
       repository
-        .exportToUri(uri)
+        .exportLedgerToUri(ledgerId, uri)
         .onSuccess { fileName ->
           val shouldContinueImport = transient.value.pendingImportAfterBackup
           val pendingPreview = transient.value.pendingImportPreview
@@ -274,7 +470,7 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
 
           if (shouldContinueImport && pendingPreview != null) {
             repository
-              .confirmImport(pendingPreview, pendingUri)
+              .confirmImportIntoLedger(ledgerId, pendingPreview, pendingUri)
               .onSuccess {
                 transient.update {
                   it.copy(
@@ -283,7 +479,11 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
                     pendingImportAfterBackup = false,
                     pendingImportPreview = null,
                     pendingImportUri = null,
-                    bypassWelcome = true,
+                    pendingImportCreatesNewLedger = false,
+                    h2hPlayerAId = null,
+                    h2hPlayerBId = null,
+                    eveningFilterGameId = null,
+                    eveningFilterPlayerIds = emptySet(),
                     snackbarMessage =
                       "Backup salvato ($fileName) e importate ${pendingPreview.matches.size} partite",
                   )
@@ -336,14 +536,6 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
     transient.update { it.copy(eveningFilterGameId = gameId) }
   }
 
-  fun toggleEveningPlayerFilter(playerId: Long) {
-    transient.update { state ->
-      val updated = state.eveningFilterPlayerIds.toMutableSet()
-      if (!updated.add(playerId)) updated.remove(playerId)
-      state.copy(eveningFilterPlayerIds = updated)
-    }
-  }
-
   fun setEveningPlayerFilters(playerIds: Set<Long>) {
     transient.update { it.copy(eveningFilterPlayerIds = playerIds) }
   }
@@ -366,21 +558,21 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
 
   fun saveMatch(
     existingMatchId: Long?,
-    target: com.example.data.local.MatchTargetEvening,
+    target: MatchTargetEvening,
     gameId: Long,
     notes: String?,
     participants: List<Pair<Long, Boolean>>,
     onSaved: () -> Unit = {},
   ) {
+    val ledgerId = uiState.value.activeLedger?.id ?: return
     viewModelScope.launch {
       transient.update { it.copy(isBusy = true) }
       repository
-        .saveMatch(existingMatchId, target, gameId, notes, participants)
+        .saveMatch(ledgerId, existingMatchId, target, gameId, notes, participants)
         .onSuccess { code ->
           transient.update {
             it.copy(
               isBusy = false,
-              bypassWelcome = true,
               snackbarMessage =
                 if (existingMatchId == null) "Partita $code registrata"
                 else "Partita $code aggiornata",
@@ -400,9 +592,10 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun deleteMatch(matchId: Long, matchCode: String) {
+    val ledgerId = uiState.value.activeLedger?.id ?: return
     viewModelScope.launch {
       repository
-        .deleteMatch(matchId)
+        .deleteMatch(ledgerId, matchId)
         .onSuccess {
           transient.update { it.copy(snackbarMessage = "Partita $matchCode eliminata") }
         }
@@ -415,9 +608,10 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun addGame(name: String, onCreated: (GameSummary) -> Unit = {}) {
+    val ledgerId = uiState.value.activeLedger?.id ?: return
     viewModelScope.launch {
       repository
-        .addGame(name)
+        .addGame(ledgerId, name)
         .onSuccess { game ->
           transient.update { it.copy(snackbarMessage = "Gioco '${game.name}' aggiunto") }
           onCreated(game)
@@ -429,9 +623,10 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun renameGame(gameId: Long, newName: String) {
+    val ledgerId = uiState.value.activeLedger?.id ?: return
     viewModelScope.launch {
       repository
-        .renameGame(gameId, newName)
+        .renameGame(ledgerId, gameId, newName)
         .onSuccess {
           transient.update { it.copy(snackbarMessage = "Gioco rinominato") }
         }
@@ -442,9 +637,10 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun addPlayer(name: String, onCreated: (PlayerSummary) -> Unit = {}) {
+    val ledgerId = uiState.value.activeLedger?.id ?: return
     viewModelScope.launch {
       repository
-        .addPlayer(name)
+        .addPlayer(ledgerId, name)
         .onSuccess { player ->
           transient.update { it.copy(snackbarMessage = "Giocatore '${player.name}' aggiunto") }
           onCreated(player)
@@ -456,9 +652,10 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun renamePlayer(playerId: Long, newName: String) {
+    val ledgerId = uiState.value.activeLedger?.id ?: return
     viewModelScope.launch {
       repository
-        .renamePlayer(playerId, newName)
+        .renamePlayer(ledgerId, playerId, newName)
         .onSuccess {
           transient.update { it.copy(snackbarMessage = "Giocatore rinominato") }
         }
@@ -589,12 +786,4 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
   fun clearError() {
     transient.update { it.copy(errorMessage = null) }
   }
-
-  private data class CoreSnapshot(
-    val matches: List<MatchDetail>,
-    val games: List<GameSummary>,
-    val players: List<PlayerSummary>,
-    val excelHistory: ExcelHistoryState,
-    val minThreshold: Int,
-  )
 }
