@@ -68,6 +68,7 @@ import com.example.domain.model.PlayerSummary
 import com.example.domain.stats.StatsEngine
 import com.example.ui.components.CodeBadge
 import com.example.ui.components.InitialDot
+import com.example.ui.components.LedgerSubtitleBar
 import com.example.ui.components.MatchCard
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberGold
@@ -80,6 +81,7 @@ import com.example.ui.theme.SlateSurface
 
 @Composable
 fun EveningsScreen(
+  activeLedgerName: String?,
   evenings: List<EveningSummary>,
   games: List<GameSummary>,
   players: List<PlayerSummary>,
@@ -121,6 +123,12 @@ fun EveningsScreen(
     }
 
   Column(modifier = modifier.fillMaxSize().testTag("evenings_screen")) {
+    if (!activeLedgerName.isNullOrBlank()) {
+      LedgerSubtitleBar(
+        ledgerName = activeLedgerName,
+        modifier = Modifier.padding(top = 6.dp),
+      )
+    }
     // Compact filter bar
     if (evenings.isNotEmpty()) {
       Row(

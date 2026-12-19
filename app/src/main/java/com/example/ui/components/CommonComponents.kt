@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -540,6 +541,43 @@ fun InitialDot(name: String, color: androidx.compose.ui.graphics.Color = AmberGo
       style = MaterialTheme.typography.titleSmall,
       color = color,
       fontWeight = FontWeight.Bold,
+    )
+  }
+}
+
+@Composable
+fun LedgerSubtitleBar(
+  ledgerName: String,
+  modifier: Modifier = Modifier,
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp, vertical = 4.dp)
+        .testTag("ledger_subtitle_bar"),
+  ) {
+    Icon(
+      imageVector = Icons.Filled.MenuBook,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.size(14.dp),
+    )
+    Spacer(modifier = Modifier.width(6.dp))
+    Text(
+      text = "Registro:",
+      style = MaterialTheme.typography.labelMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(modifier = Modifier.width(4.dp))
+    Text(
+      text = ledgerName,
+      style = MaterialTheme.typography.labelMedium,
+      fontWeight = FontWeight.SemiBold,
+      color = MaterialTheme.colorScheme.onSurface,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }

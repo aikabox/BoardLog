@@ -103,11 +103,13 @@ private data class LedgerDataSnapshot(
 
 class BoardLogViewModel(application: Application) : AndroidViewModel(application) {
 
+  private val preferences = BoardLogPreferences(application.applicationContext)
+
   private val repository: BoardLogRepository =
     BoardLogRepository(
       context = application.applicationContext,
       dao = BoardLogDatabase.getInstance(application.applicationContext).boardLogDao(),
-      preferences = BoardLogPreferences(application.applicationContext),
+      preferences = preferences,
     )
 
   private val updateManager = AppUpdateManager(application.applicationContext)
@@ -119,6 +121,13 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       repository.initializeLedgersIfNeeded()
       transient.update { it.copy(isInitialized = true) }
+    }
+    viewModelScope.launch {
+      val lastCheckMs = preferences.getLastUpdateCheckMsOnce()
+      val oneDayMs = 24L * 60L * 60L * 1000L
+      if (System.currentTimeMillis() - lastCheckMs >= oneDayMs) {
+        checkForUpdates(silent = true)
+      }
     }
   }
 
@@ -678,14 +687,23 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  fun checkForUpdates() {
+  fun checkForUpdates(silent: Boolean = false) {
     val current = transient.value.appUpdateState
-    if (current is AppUpdateState.Checking || current is AppUpdateState.Downloading) return
+    if (
+      current is AppUpdateState.Checking ||
+        current is AppUpdateState.Downloading ||
+        current is AppUpdateState.ReadyToInstall
+    ) {
+      return
+    }
     viewModelScope.launch {
-      transient.update { it.copy(appUpdateState = AppUpdateState.Checking) }
+      if (!silent) {
+        transient.update { it.copy(appUpdateState = AppUpdateState.Checking) }
+      }
       updateManager
         .checkForUpdate()
         .onSuccess { release ->
+          preferences.setLastUpdateCheckMs(System.currentTimeMillis())
           transient.update {
             it.copy(
               appUpdateState =
@@ -695,13 +713,15 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
           }
         }
         .onFailure { err ->
-          transient.update {
-            it.copy(
-              appUpdateState =
-                AppUpdateState.Error(
-                  message = err.localizedMessage ?: "Impossibile verificare gli aggiornamenti."
-                )
-            )
+          if (!silent) {
+            transient.update {
+              it.copy(
+                appUpdateState =
+                  AppUpdateState.Error(
+                    message = err.localizedMessage ?: "Impossibile verificare gli aggiornamenti."
+                  )
+              )
+            }
           }
         }
     }

@@ -55,6 +55,7 @@ import com.example.domain.model.PlayerSummary
 import com.example.domain.model.TrophyAward
 import com.example.domain.model.TrophyType
 import com.example.ui.components.InitialDot
+import com.example.ui.components.LedgerSubtitleBar
 import com.example.ui.components.PlayerDetailSheet
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberGold
@@ -81,6 +82,12 @@ fun StatsScreen(
   val tabs = listOf("Classifica", "Testa a Testa", "Trofei")
 
   Column(modifier = modifier.fillMaxSize().testTag("stats_screen")) {
+    uiState.activeLedger?.let { ledger ->
+      LedgerSubtitleBar(
+        ledgerName = ledger.name,
+        modifier = Modifier.padding(top = 6.dp),
+      )
+    }
     SingleChoiceSegmentedButtonRow(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
     ) {

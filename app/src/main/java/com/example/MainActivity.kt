@@ -19,10 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
@@ -35,6 +33,8 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,7 +52,6 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -66,7 +65,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -84,6 +82,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.local.MatchTargetEvening
+import com.example.data.update.AppUpdateState
 import com.example.domain.model.ExcelSyncStatus
 import com.example.domain.model.MatchDetail
 import com.example.ui.components.ExcelImportPreviewDialog
@@ -297,44 +296,47 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
                 topBar = {
                   TopAppBar(
                     title = {
-                      val activeLedgerName =
-                        uiState.activeLedger?.name ?: stringResource(R.string.app_name)
-                      val tabSubtitle =
-                        when (currentRoute) {
-                          Routes.DASHBOARD -> "Home • v${BuildConfig.VERSION_NAME}"
-                          Routes.STATS -> "Statistiche"
-                          Routes.EVENINGS -> "Serate"
-                          Routes.CATALOG -> "Catalogo"
-                          else -> "v${BuildConfig.VERSION_NAME}"
+                      val appName = stringResource(R.string.app_name)
+                      if (currentRoute == Routes.DASHBOARD) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                          Text(
+                            text = appName,
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            style =
+                              MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = MonoFontFamily
+                              ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 3.dp),
+                          )
                         }
-                      Surface(
-                        onClick = { viewModel.openLedgerHub() },
-                        color = Color.Transparent,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.testTag("ledger_switcher_button"),
-                      ) {
-                        Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
-                          Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                              text = activeLedgerName,
-                              style = MaterialTheme.typography.titleLarge,
-                              color = MaterialTheme.colorScheme.onBackground,
-                              maxLines = 1,
-                              overflow = TextOverflow.Ellipsis,
-                              modifier = Modifier.weight(1f, fill = false),
-                            )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Icon(
-                              imageVector = Icons.Filled.ArrowDropDown,
-                              contentDescription = "Cambia registro",
-                              tint = AmberGold,
-                              modifier = Modifier.size(22.dp),
-                            )
+                      } else {
+                        val tabSubtitle =
+                          when (currentRoute) {
+                            Routes.STATS -> "Statistiche"
+                            Routes.EVENINGS -> "Serate"
+                            Routes.CATALOG -> "Catalogo"
+                            else -> "v${BuildConfig.VERSION_NAME}"
                           }
+                        Column {
+                          Text(
+                            text = appName,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
                           Text(
                             text = tabSubtitle,
                             style =
-                              MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                              MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = MonoFontFamily
+                              ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -373,14 +375,33 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
                           tint = syncTint,
                         )
                       }
+                      val hasUpdateAvailable =
+                        uiState.appUpdateState is AppUpdateState.Available ||
+                          uiState.appUpdateState is AppUpdateState.ReadyToInstall
                       IconButton(
                         onClick = { navController.navigate(Routes.SETTINGS) },
                         modifier = Modifier.testTag("settings_icon_button"),
                       ) {
-                        Icon(
-                          imageVector = Icons.Filled.Settings,
-                          contentDescription = stringResource(R.string.action_settings),
-                        )
+                        BadgedBox(
+                          badge = {
+                            if (hasUpdateAvailable) {
+                              Badge(
+                                containerColor = AmberGold,
+                                modifier = Modifier.size(8.dp).testTag("update_available_badge"),
+                              )
+                            }
+                          }
+                        ) {
+                          Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription =
+                              if (hasUpdateAvailable) {
+                                "${stringResource(R.string.action_settings)} (aggiornamento disponibile)"
+                              } else {
+                                stringResource(R.string.action_settings)
+                              },
+                          )
+                        }
                       }
                     },
                     colors =
@@ -447,6 +468,8 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
                   composable(Routes.DASHBOARD) {
                     DashboardScreen(
                       uiState = uiState,
+                      onOpenLedgerHub = { viewModel.openLedgerHub() },
+                      onRenameLedger = { id, newName -> viewModel.renameLedger(id, newName) },
                       onEditMatch = { match ->
                         editingMatch = match
                         initialEveningTarget = null
@@ -472,6 +495,7 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
                   }
                   composable(Routes.EVENINGS) {
                     EveningsScreen(
+                      activeLedgerName = uiState.activeLedger?.name,
                       evenings = uiState.evenings,
                       games = uiState.games,
                       players = uiState.players,

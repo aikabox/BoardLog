@@ -2,7 +2,10 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,26 +14,41 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.GameFrequencyStats
 import com.example.domain.model.MatchDetail
-import com.example.domain.model.PlayerStats
 import com.example.ui.components.MatchCard
+import com.example.ui.components.NameInputDialog
 import com.example.ui.components.StatMiniCard
+import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.EmeraldSync
 import com.example.ui.theme.MonoFontFamily
@@ -44,14 +62,97 @@ import java.util.Locale
 @Composable
 fun DashboardScreen(
   uiState: BoardLogUiState,
+  onOpenLedgerHub: () -> Unit,
+  onRenameLedger: (Long, String) -> Unit,
   onEditMatch: (MatchDetail) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  var showRenameLedgerDialog by remember { mutableStateOf(false) }
+
   LazyColumn(
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
     modifier = modifier.fillMaxSize().testTag("dashboard_screen"),
   ) {
+    // Active Ledger Hero Card (full width, switch + rename)
+    uiState.activeLedger?.let { ledger ->
+      item {
+        Card(
+          colors = CardDefaults.cardColors(containerColor = SlateSurface),
+          border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.55f)),
+          shape = MaterialTheme.shapes.medium,
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(MaterialTheme.shapes.medium)
+              .clickable(onClick = onOpenLedgerHub)
+              .testTag("home_active_ledger_card"),
+        ) {
+          Box(
+            modifier =
+              Modifier.fillMaxWidth()
+                .background(
+                  Brush.horizontalGradient(
+                    colors = listOf(AmberContainer.copy(alpha = 0.65f), SlateSurface)
+                  )
+                )
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.MenuBook,
+                contentDescription = null,
+                tint = AmberGold,
+                modifier = Modifier.size(26.dp),
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "REGISTRO ATTIVO",
+                  style =
+                    MaterialTheme.typography.labelSmall.copy(
+                      fontFamily = MonoFontFamily,
+                      fontWeight = FontWeight.Bold,
+                    ),
+                  color = AmberGold,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  text = ledger.name,
+                  style = MaterialTheme.typography.titleLarge,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              IconButton(
+                onClick = { showRenameLedgerDialog = true },
+                modifier = Modifier.testTag("home_rename_ledger_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Edit,
+                  contentDescription = "Rinomina registro",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              IconButton(
+                onClick = onOpenLedgerHub,
+                modifier = Modifier.testTag("home_switch_ledger_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.SwapHoriz,
+                  contentDescription = "Cambia registro",
+                  tint = AmberGold,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
     // 2x2 KPI Summary
     item {
       Row(
@@ -90,50 +191,6 @@ fun DashboardScreen(
           accent = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.weight(1f),
         )
-      }
-    }
-
-    // Highlight leader card
-    val topPlayer: PlayerStats? = uiState.playerStats.firstOrNull { it.matchesPlayed > 0 }
-    if (topPlayer != null) {
-      item {
-        Card(
-          colors = CardDefaults.cardColors(containerColor = SlateSurface),
-          border = BorderStroke(1.dp, OutlineSubtle),
-          shape = MaterialTheme.shapes.medium,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-          ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = "Miglior % Vittorie attuale",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              Spacer(modifier = Modifier.height(4.dp))
-              Text(
-                text = topPlayer.playerName,
-                style = MaterialTheme.typography.titleLarge,
-                color = AmberGold,
-              )
-              Text(
-                text =
-                  "${topPlayer.wins} vittorie su ${topPlayer.matchesPlayed} partite • Indice ${String.format(Locale.ITALIAN, "%.2fx", topPlayer.weightedPerformanceIndex)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-            Text(
-              text = String.format(Locale.ITALIAN, "%.1f%%", topPlayer.winRatePercent),
-              style = MaterialTheme.typography.headlineMedium.copy(fontFamily = MonoFontFamily),
-              color = AmberGold,
-            )
-          }
-        }
       }
     }
 
@@ -230,5 +287,20 @@ fun DashboardScreen(
         MatchCard(match = match, onClick = { onEditMatch(match) })
       }
     }
+  }
+
+  val activeLedger = uiState.activeLedger
+  if (showRenameLedgerDialog && activeLedger != null) {
+    NameInputDialog(
+      title = "Rinomina Registro",
+      label = "Nome del registro",
+      initialValue = activeLedger.name,
+      confirmLabel = "Salva",
+      onConfirm = { newName ->
+        showRenameLedgerDialog = false
+        onRenameLedger(activeLedger.id, newName)
+      },
+      onDismiss = { showRenameLedgerDialog = false },
+    )
   }
 }

@@ -60,6 +60,7 @@ import com.example.domain.model.GameSummary
 import com.example.domain.model.PlayerStats
 import com.example.domain.model.PlayerSummary
 import com.example.ui.components.InitialDot
+import com.example.ui.components.LedgerSubtitleBar
 import com.example.ui.components.NameInputDialog
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberGold
@@ -92,6 +93,12 @@ fun CatalogScreen(
   var coloringPlayer by remember { mutableStateOf<PlayerSummary?>(null) }
 
   Column(modifier = modifier.fillMaxSize().testTag("catalog_screen")) {
+    uiState.activeLedger?.let { ledger ->
+      LedgerSubtitleBar(
+        ledgerName = ledger.name,
+        modifier = Modifier.padding(top = 6.dp),
+      )
+    }
     SingleChoiceSegmentedButtonRow(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
