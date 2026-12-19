@@ -137,6 +137,25 @@ object StatsEngine {
             )
             .firstOrNull()
 
+        val lastPlayedMatch =
+          gameMatches.maxWithOrNull(
+            compareBy<MatchDetail> {
+                com.example.data.local.CodeFormatter.extractNumericOrder(
+                  it.eveningCode,
+                  it.numericOrder,
+                )
+              }
+              .thenBy { it.numericOrder }
+              .thenBy { it.id }
+          )
+        val lastEveningOrder =
+          lastPlayedMatch?.let {
+            com.example.data.local.CodeFormatter.extractNumericOrder(
+              it.eveningCode,
+              it.numericOrder,
+            )
+          } ?: -1
+
         GameFrequencyStats(
           gameId = game.id,
           gameName = game.name,
@@ -146,6 +165,9 @@ object StatsEngine {
           distinctPlayers = playerSet.size,
           topWinnerName = topWinner?.key,
           topWinnerWins = topWinner?.value ?: 0,
+          lastPlayedEveningCode = lastPlayedMatch?.eveningCode,
+          lastPlayedEveningOrder = lastEveningOrder,
+          lastPlayedMatchOrder = lastPlayedMatch?.numericOrder ?: -1,
         )
       }
       .sortedWith(
@@ -159,6 +181,8 @@ object StatsEngine {
     return gameStats
       .sortedWith(
         compareBy<GameFrequencyStats> { it.matchCount }
+          .thenBy { it.lastPlayedEveningOrder }
+          .thenBy { it.lastPlayedMatchOrder }
           .thenBy { it.gameName.lowercase(Locale.ROOT) }
       )
       .take(limit)

@@ -158,7 +158,7 @@ fun CatalogScreen(
                   )
                 }
                 Text(
-                  text = "I giochi meno intavolati in generale nel tuo catalogo:",
+                  text = "I giochi con meno partite e, a parità, non giocati da più tempo:",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -167,12 +167,18 @@ fun CatalogScreen(
                   verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                   uiState.dustyShelfGames.forEach { g ->
+                    val label =
+                      if (g.lastPlayedEveningCode != null) {
+                        "${g.gameName} (${g.matchCount} • ${g.lastPlayedEveningCode})"
+                      } else {
+                        "${g.gameName} (${g.matchCount})"
+                      }
                     Surface(
                       color = SlateSurfaceElevated,
                       shape = RoundedCornerShape(50),
                     ) {
                       Text(
-                        text = "${g.gameName} (${g.matchCount})",
+                        text = label,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

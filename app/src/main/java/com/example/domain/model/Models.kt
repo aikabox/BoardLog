@@ -123,6 +123,9 @@ data class GameFrequencyStats(
   val distinctPlayers: Int,
   val topWinnerName: String?,
   val topWinnerWins: Int,
+  val lastPlayedEveningCode: String? = null,
+  val lastPlayedEveningOrder: Int = -1,
+  val lastPlayedMatchOrder: Int = -1,
 )
 
 data class HeadToHeadStats(

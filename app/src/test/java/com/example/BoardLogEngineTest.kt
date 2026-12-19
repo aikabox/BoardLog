@@ -417,4 +417,36 @@ class BoardLogEngineTest {
     val addedPlayerHash = SyncFingerprint.compute(listOf(m1, m2), players + PlayerSummary(3L, "Anna"))
     assertFalse(ascHash == addedPlayerHash)
   }
+
+  @Test
+  fun `dusty shelf sorts by fewest matches then longest time unplayed`() {
+    val games =
+      listOf(
+        GameSummary(1L, "Alpha"),
+        GameSummary(2L, "Zeta"),
+        GameSummary(3L, "Beta"),
+        GameSummary(4L, "Gamma"),
+      )
+    val mario = listOf(MatchParticipantDetail(1L, "Mario", true))
+    val matches =
+      listOf(
+        // Alpha: 1 match in S003 (more recent than Zeta)
+        MatchDetail(1L, "P0003", "S003", 1L, "Alpha", null, 3, mario),
+        // Zeta: 1 match in S001 (oldest last play -> must beat Alpha despite name 'Zeta' > 'Alpha')
+        MatchDetail(2L, "P0001", "S001", 2L, "Zeta", null, 1, mario),
+        // Beta: 1 match in S001, P0002 (same evening as Zeta, played slightly later)
+        MatchDetail(3L, "P0002", "S001", 3L, "Beta", null, 2, mario),
+        // Gamma: 2 matches (S001 and S004 -> last on shelf)
+        MatchDetail(4L, "P0004", "S001", 4L, "Gamma", null, 4, mario),
+        MatchDetail(5L, "P0005", "S004", 4L, "Gamma", null, 5, mario),
+      )
+
+    val freq = StatsEngine.computeGameFrequency(games, matches)
+    val dusty = StatsEngine.computeDustyShelfGames(freq, limit = 5)
+
+    assertEquals(listOf("Zeta", "Beta", "Alpha", "Gamma"), dusty.map { it.gameName })
+    assertEquals("S001", dusty[0].lastPlayedEveningCode)
+    assertEquals("S003", dusty[2].lastPlayedEveningCode)
+    assertEquals("S004", dusty[3].lastPlayedEveningCode)
+  }
 }
