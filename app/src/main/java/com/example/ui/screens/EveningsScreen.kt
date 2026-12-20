@@ -544,7 +544,7 @@ private fun MoveEveningDialog(
             onClick = { insertBefore = true },
             leadingIcon = {
               Icon(
-                imageVector = Icons.Filled.ArrowUpward,
+                imageVector = Icons.Filled.ArrowDownward,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
               )
@@ -563,7 +563,7 @@ private fun MoveEveningDialog(
             onClick = { insertBefore = false },
             leadingIcon = {
               Icon(
-                imageVector = Icons.Filled.ArrowDownward,
+                imageVector = Icons.Filled.ArrowUpward,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
               )

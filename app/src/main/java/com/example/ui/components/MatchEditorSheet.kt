@@ -203,7 +203,10 @@ fun MatchEditorSheet(
     }
   }
 
-  var selectedGameId by remember(editingMatch?.id) { mutableStateOf(editingMatch?.gameId) }
+  val lastMatch = existingMatches.firstOrNull()
+  val initialGameId =
+    editingMatch?.gameId ?: lastMatch?.gameId?.takeIf { id -> games.any { it.id == id } }
+  var selectedGameId by remember(editingMatch?.id) { mutableStateOf(initialGameId) }
   var gameSearch by remember { mutableStateOf("") }
 
   // Games sorted strictly alphabetically
@@ -219,7 +222,7 @@ fun MatchEditorSheet(
 
   val gameScrollState = rememberScrollState()
   val gameOffsets = remember { mutableStateMapOf<Long, Int>() }
-  var autoScrollTargetGameId by remember(editingMatch?.id) { mutableStateOf(editingMatch?.gameId) }
+  var autoScrollTargetGameId by remember(editingMatch?.id) { mutableStateOf(initialGameId) }
 
   LaunchedEffect(autoScrollTargetGameId, gameOffsets[autoScrollTargetGameId ?: -1L]) {
     val targetId = autoScrollTargetGameId ?: return@LaunchedEffect
@@ -227,8 +230,6 @@ fun MatchEditorSheet(
     gameScrollState.animateScrollTo(offset)
     autoScrollTargetGameId = null
   }
-
-  val lastMatch = existingMatches.firstOrNull()
   val orderedPlayers =
     remember(players, existingMatches) {
       val eveningsByPlayer = HashMap<Long, HashSet<String>>()
