@@ -378,4 +378,31 @@ interface BoardLogDao {
     val updates = CodeRenumberEngine.planDeleteMatch(snapshots, matchId)
     applyRenumberUpdates(updates)
   }
+
+  @Transaction
+  suspend fun moveEveningAndRenumber(
+    ledgerId: Long,
+    sourceEveningCode: String,
+    target: MoveEveningTarget,
+  ): String? {
+    val snapshots =
+      getAllMatchesOrderedOnce(ledgerId).map {
+        MatchOrderingSnapshot(
+          id = it.id,
+          matchCode = it.matchCode,
+          eveningCode = it.eveningCode,
+          eveningOrder = it.eveningOrder,
+          numericOrder = it.numericOrder,
+        )
+      }
+    val updates = CodeRenumberEngine.planMoveEvening(snapshots, sourceEveningCode, target)
+    if (updates.isEmpty()) return null
+    applyRenumberUpdates(updates)
+    val sourceMatchId = snapshots.firstOrNull { it.eveningCode == sourceEveningCode }?.id
+    return if (sourceMatchId != null) {
+      updates.firstOrNull { it.id == sourceMatchId }?.eveningCode ?: sourceEveningCode
+    } else {
+      sourceEveningCode
+    }
+  }
 }

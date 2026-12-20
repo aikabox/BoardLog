@@ -524,6 +524,9 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
                         initialEveningTarget = MatchTargetEvening.InsertAfter(eveningCode)
                         isMatchEditorOpen = true
                       },
+                      onMoveEvening = { source, target ->
+                        viewModel.moveEvening(source, target)
+                      },
                     )
                   }
                   composable(Routes.CATALOG) {

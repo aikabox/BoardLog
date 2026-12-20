@@ -11,6 +11,7 @@ import com.example.data.local.BoardLogPreferences
 import com.example.data.local.GameEntity
 import com.example.data.local.LedgerEntity
 import com.example.data.local.MatchTargetEvening
+import com.example.data.local.MoveEveningTarget
 import com.example.data.local.PlayerEntity
 import com.example.data.local.SyncFingerprint
 import com.example.domain.model.ExcelHistoryState
@@ -371,6 +372,23 @@ class BoardLogRepository(
         dao.deleteMatchAndRenumber(ledgerId, matchId)
         refreshLedgerContentHash(ledgerId)
         Result.success(Unit)
+      } catch (e: Exception) {
+        Result.failure(e)
+      }
+    }
+
+  suspend fun moveEvening(
+    ledgerId: Long,
+    sourceEveningCode: String,
+    target: MoveEveningTarget,
+  ): Result<String?> =
+    withContext(Dispatchers.IO) {
+      try {
+        val newCode = dao.moveEveningAndRenumber(ledgerId, sourceEveningCode, target)
+        if (newCode != null) {
+          refreshLedgerContentHash(ledgerId)
+        }
+        Result.success(newCode)
       } catch (e: Exception) {
         Result.failure(e)
       }

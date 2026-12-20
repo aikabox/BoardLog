@@ -25,11 +25,13 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.local.MoveEveningTarget
 import com.example.domain.model.EveningSummary
 import com.example.domain.model.GameSummary
 import com.example.domain.model.MatchDetail
@@ -94,12 +97,14 @@ fun EveningsScreen(
   onAddMatchToEvening: (String) -> Unit,
   onInsertEveningBefore: (String) -> Unit,
   onInsertEveningAfter: (String) -> Unit,
+  onMoveEvening: (String, MoveEveningTarget) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val expandedState = remember { mutableStateMapOf<String, Boolean>() }
   var showGamePicker by remember { mutableStateOf(false) }
   var showPlayersPicker by remember { mutableStateOf(false) }
   var actionTargetEvening by remember { mutableStateOf<String?>(null) }
+  var movingEveningCode by remember { mutableStateOf<String?>(null) }
 
   val hasActiveFilters = selectedGameId != null || selectedPlayerIds.isNotEmpty()
   val filteredEvenings =
@@ -342,11 +347,11 @@ fun EveningsScreen(
                   if (isExpanded) {
                     IconButton(
                       onClick = { actionTargetEvening = evening.code },
-                      modifier = Modifier.size(40.dp).testTag("evening_add_button_${evening.code}"),
+                      modifier = Modifier.testTag("evening_edit_button_${evening.code}"),
                     ) {
                       Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = "Aggiungi in ${evening.code}",
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = "Modifica serata ${evening.code}",
                         tint = AmberGold,
                       )
                     }
@@ -411,11 +416,11 @@ fun EveningsScreen(
     AlertDialog(
       onDismissRequest = { actionTargetEvening = null },
       containerColor = SlateSurface,
-      title = { Text("Aggiungi in $eveningCode") },
+      title = { Text("Modifica $eveningCode") },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text(
-            text = "Scegli cosa inserire. Gli ID Partita e Serata verranno riordinati automaticamente.",
+            text = "Scegli l'operazione. Gli ID Partita e Serata verranno riordinati automaticamente.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -455,6 +460,25 @@ fun EveningsScreen(
             Spacer(modifier = Modifier.width(8.dp))
             Text("Nuova serata dopo $eveningCode")
           }
+          if (evenings.size > 1) {
+            OutlinedButton(
+              onClick = {
+                actionTargetEvening = null
+                movingEveningCode = eveningCode
+              },
+              border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.6f)),
+              modifier = Modifier.fillMaxWidth().testTag("evening_action_move"),
+            ) {
+              Icon(
+                Icons.Filled.SwapVert,
+                contentDescription = null,
+                tint = AmberGold,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Sposta serata $eveningCode", color = AmberGold)
+            }
+          }
         }
       },
       confirmButton = {},
@@ -463,6 +487,164 @@ fun EveningsScreen(
       },
     )
   }
+
+  movingEveningCode?.let { sourceCode ->
+    val sourceEvening = evenings.firstOrNull { it.code == sourceCode }
+    val otherEvenings = evenings.filter { it.code != sourceCode }
+    if (sourceEvening != null && otherEvenings.isNotEmpty()) {
+      MoveEveningDialog(
+        sourceEvening = sourceEvening,
+        otherEvenings = otherEvenings,
+        onConfirm = { target ->
+          movingEveningCode = null
+          onMoveEvening(sourceCode, target)
+        },
+        onDismiss = { movingEveningCode = null },
+      )
+    } else {
+      movingEveningCode = null
+    }
+  }
+}
+
+@Composable
+private fun MoveEveningDialog(
+  sourceEvening: EveningSummary,
+  otherEvenings: List<EveningSummary>,
+  onConfirm: (MoveEveningTarget) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var insertBefore by remember { mutableStateOf(true) }
+  var selectedRefCode by remember(otherEvenings) {
+    mutableStateOf(otherEvenings.firstOrNull()?.code)
+  }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = SlateSurface,
+    title = { Text("Sposta ${sourceEvening.code}") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+          text =
+            if (sourceEvening.matches.size == 1) {
+              "La partita di ${sourceEvening.code} verrà spostata e gli ID verranno riordinati automaticamente."
+            } else {
+              "Tutte le ${sourceEvening.matches.size} partite di ${sourceEvening.code} manterranno il loro ordine interno e gli ID verranno riordinati automaticamente."
+            },
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          FilterChip(
+            selected = insertBefore,
+            onClick = { insertBefore = true },
+            leadingIcon = {
+              Icon(
+                imageVector = Icons.Filled.ArrowUpward,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+            },
+            label = { Text("Prima di") },
+            colors =
+              FilterChipDefaults.filterChipColors(
+                selectedContainerColor = AmberContainer,
+                selectedLabelColor = AmberGold,
+                selectedLeadingIconColor = AmberGold,
+              ),
+            modifier = Modifier.weight(1f).testTag("move_evening_before_chip"),
+          )
+          FilterChip(
+            selected = !insertBefore,
+            onClick = { insertBefore = false },
+            leadingIcon = {
+              Icon(
+                imageVector = Icons.Filled.ArrowDownward,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+            },
+            label = { Text("Dopo") },
+            colors =
+              FilterChipDefaults.filterChipColors(
+                selectedContainerColor = AmberContainer,
+                selectedLabelColor = AmberGold,
+                selectedLeadingIconColor = AmberGold,
+              ),
+            modifier = Modifier.weight(1f).testTag("move_evening_after_chip"),
+          )
+        }
+
+        Column(
+          modifier =
+            Modifier.fillMaxWidth()
+              .heightIn(max = 260.dp)
+              .verticalScroll(rememberScrollState()),
+        ) {
+          otherEvenings.forEach { ev ->
+            val selected = selectedRefCode == ev.code
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clickable { selectedRefCode = ev.code }
+                  .padding(vertical = 4.dp),
+            ) {
+              RadioButton(
+                selected = selected,
+                onClick = { selectedRefCode = ev.code },
+                colors = RadioButtonDefaults.colors(selectedColor = AmberGold),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              CodeBadge(text = ev.code, highlight = selected)
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text =
+                  if (ev.matches.size == 1) "1 partita" else "${ev.matches.size} partite",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+
+        selectedRefCode?.let { refCode ->
+          Text(
+            text =
+              if (insertBefore) "${sourceEvening.code} verrà spostata prima di $refCode"
+              else "${sourceEvening.code} verrà spostata dopo $refCode",
+            style = MaterialTheme.typography.labelMedium,
+            color = AmberGold,
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          val ref = selectedRefCode ?: return@Button
+          val target =
+            if (insertBefore) MoveEveningTarget.Before(ref)
+            else MoveEveningTarget.After(ref)
+          onConfirm(target)
+        },
+        enabled = selectedRefCode != null,
+        colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = OnAmber),
+        modifier = Modifier.testTag("move_evening_confirm_button"),
+      ) {
+        Text("Sposta")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Annulla") }
+    },
+  )
 }
 
 @Composable

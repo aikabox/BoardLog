@@ -9,6 +9,7 @@ import com.example.BuildConfig
 import com.example.data.local.BoardLogDatabase
 import com.example.data.local.BoardLogPreferences
 import com.example.data.local.MatchTargetEvening
+import com.example.data.local.MoveEveningTarget
 import com.example.data.local.SyncFingerprint
 import com.example.data.repository.BoardLogRepository
 import com.example.data.update.AppUpdateManager
@@ -611,6 +612,33 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
         .onFailure { err ->
           transient.update {
             it.copy(errorMessage = err.localizedMessage ?: "Errore nell'eliminazione")
+          }
+        }
+    }
+  }
+
+  fun moveEvening(sourceEveningCode: String, target: MoveEveningTarget) {
+    val ledgerId = uiState.value.activeLedger?.id ?: return
+    viewModelScope.launch {
+      transient.update { it.copy(isBusy = true) }
+      repository
+        .moveEvening(ledgerId, sourceEveningCode, target)
+        .onSuccess { newCode ->
+          transient.update {
+            it.copy(
+              isBusy = false,
+              snackbarMessage =
+                if (newCode == null) "La serata $sourceEveningCode è già in quella posizione"
+                else "Serata $sourceEveningCode spostata in $newCode",
+            )
+          }
+        }
+        .onFailure { err ->
+          transient.update {
+            it.copy(
+              isBusy = false,
+              errorMessage = err.localizedMessage ?: "Errore nello spostamento della serata",
+            )
           }
         }
     }

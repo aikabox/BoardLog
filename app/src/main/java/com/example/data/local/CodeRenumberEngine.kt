@@ -8,6 +8,14 @@ sealed interface MatchTargetEvening {
   data class InsertAfter(val referenceEveningCode: String) : MatchTargetEvening
 }
 
+sealed interface MoveEveningTarget {
+  val referenceEveningCode: String
+
+  data class Before(override val referenceEveningCode: String) : MoveEveningTarget
+
+  data class After(override val referenceEveningCode: String) : MoveEveningTarget
+}
+
 data class MatchOrderingSnapshot(
   val id: Long,
   val matchCode: String,
@@ -173,6 +181,34 @@ object CodeRenumberEngine {
     } else {
       buckets.add(targetEveningCode to mutableListOf(targetMatch))
     }
+    return computeUpdatesFromBuckets(buckets, eveningStyle, matchStyle)
+  }
+
+  fun planMoveEvening(
+    existing: List<MatchOrderingSnapshot>,
+    sourceEveningCode: String,
+    target: MoveEveningTarget,
+  ): List<RenumberedMatchUpdate> {
+    if (sourceEveningCode == target.referenceEveningCode) return emptyList()
+
+    val eveningStyle =
+      CodeFormatter.detectStyle(existing.map { it.eveningCode }, defaultPrefix = "S", defaultWidth = 3)
+    val matchStyle =
+      CodeFormatter.detectStyle(existing.map { it.matchCode }, defaultPrefix = "P", defaultWidth = 4)
+
+    val buckets = buildOrderedBuckets(sortedSnapshots(existing))
+    val sourceIdx = buckets.indexOfFirst { it.first == sourceEveningCode }
+    if (sourceIdx < 0) return emptyList()
+    if (buckets.none { it.first == target.referenceEveningCode }) return emptyList()
+
+    val sourceBucket = buckets.removeAt(sourceIdx)
+    val refIdx = buckets.indexOfFirst { it.first == target.referenceEveningCode }
+    val insertIdx =
+      when (target) {
+        is MoveEveningTarget.Before -> refIdx
+        is MoveEveningTarget.After -> refIdx + 1
+      }
+    buckets.add(insertIdx, sourceBucket)
     return computeUpdatesFromBuckets(buckets, eveningStyle, matchStyle)
   }
 

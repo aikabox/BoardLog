@@ -5,6 +5,7 @@ import com.example.data.local.CodeFormatter
 import com.example.data.local.CodeRenumberEngine
 import com.example.data.local.MatchOrderingSnapshot
 import com.example.data.local.MatchTargetEvening
+import com.example.data.local.MoveEveningTarget
 import com.example.data.local.SyncFingerprint
 import com.example.data.update.AppUpdateParser
 import com.example.domain.model.ExcelParseResult
@@ -448,5 +449,53 @@ class BoardLogEngineTest {
     assertEquals("S001", dusty[0].lastPlayedEveningCode)
     assertEquals("S003", dusty[2].lastPlayedEveningCode)
     assertEquals("S004", dusty[3].lastPlayedEveningCode)
+  }
+
+  @Test
+  fun `code renumber engine moves entire evening preserving internal match order`() {
+    val existing =
+      listOf(
+        MatchOrderingSnapshot(1L, "P0001", "S001", eveningOrder = 1, numericOrder = 1),
+        MatchOrderingSnapshot(2L, "P0002", "S001", eveningOrder = 1, numericOrder = 2),
+        MatchOrderingSnapshot(3L, "P0003", "S002", eveningOrder = 2, numericOrder = 3),
+        MatchOrderingSnapshot(4L, "P0004", "S003", eveningOrder = 3, numericOrder = 4),
+      )
+
+    // Move S001 (ids 1, 2) after S003 (id 4) -> order becomes: [3], [4], [1, 2]
+    val afterS003 =
+      CodeRenumberEngine.planMoveEvening(existing, "S001", MoveEveningTarget.After("S003"))
+    assertEquals(4, afterS003.size)
+    val u3 = afterS003.first { it.id == 3L }
+    val u4 = afterS003.first { it.id == 4L }
+    val u1 = afterS003.first { it.id == 1L }
+    val u2 = afterS003.first { it.id == 2L }
+    assertEquals("S001", u3.eveningCode)
+    assertEquals("P0001", u3.matchCode)
+    assertEquals("S002", u4.eveningCode)
+    assertEquals("P0002", u4.matchCode)
+    assertEquals("S003", u1.eveningCode)
+    assertEquals("P0003", u1.matchCode)
+    assertEquals("S003", u2.eveningCode)
+    assertEquals("P0004", u2.matchCode)
+
+    // Move S003 (id 4) before S001 (ids 1, 2) -> order becomes: [4], [1, 2], [3]
+    val beforeS001 =
+      CodeRenumberEngine.planMoveEvening(existing, "S003", MoveEveningTarget.Before("S001"))
+    assertEquals("S001", beforeS001.first { it.id == 4L }.eveningCode)
+    assertEquals("P0001", beforeS001.first { it.id == 4L }.matchCode)
+    assertEquals("S002", beforeS001.first { it.id == 1L }.eveningCode)
+    assertEquals("P0002", beforeS001.first { it.id == 1L }.matchCode)
+    assertEquals("S002", beforeS001.first { it.id == 2L }.eveningCode)
+    assertEquals("P0003", beforeS001.first { it.id == 2L }.matchCode)
+    assertEquals("S003", beforeS001.first { it.id == 3L }.eveningCode)
+    assertEquals("P0004", beforeS001.first { it.id == 3L }.matchCode)
+
+    // Self-target and no-op adjacent move return empty list
+    assertTrue(
+      CodeRenumberEngine.planMoveEvening(existing, "S002", MoveEveningTarget.Before("S002")).isEmpty()
+    )
+    assertTrue(
+      CodeRenumberEngine.planMoveEvening(existing, "S002", MoveEveningTarget.Before("S003")).isEmpty()
+    )
   }
 }
