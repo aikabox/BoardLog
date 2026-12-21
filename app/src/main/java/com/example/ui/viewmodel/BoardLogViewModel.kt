@@ -65,6 +65,8 @@ data class BoardLogUiState(
   val excelHistory: ExcelHistoryState = ExcelHistoryState(),
   val excelSyncStatus: ExcelSyncStatus = ExcelSyncStatus.NO_FILE_LINKED,
   val minMatchesForTrophies: Int = 3,
+  val minMatchesForLeaderboard: Int = 3,
+  val weightedSmoothingK: Int = 2,
   val pendingImportPreview: ExcelImportPreview? = null,
   val pendingImportUri: Uri? = null,
   val pendingImportCreatesNewLedger: Boolean = false,
@@ -100,6 +102,12 @@ private data class LedgerDataSnapshot(
   val matches: List<MatchDetail>,
   val games: List<GameSummary>,
   val players: List<PlayerSummary>,
+)
+
+private data class StatsParameters(
+  val minMatchesForTrophies: Int = 3,
+  val minMatchesForLeaderboard: Int = 3,
+  val weightedSmoothingK: Int = 2,
 )
 
 class BoardLogViewModel(application: Application) : AndroidViewModel(application) {
@@ -152,17 +160,35 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
         }
       }
 
+  private val statsParametersFlow =
+    combine(
+      repository.minMatchesForTrophiesFlow,
+      repository.minMatchesForLeaderboardFlow,
+      repository.weightedSmoothingKFlow,
+    ) { minTrophies, minLeaderboard, smoothingK ->
+      StatsParameters(
+        minMatchesForTrophies = minTrophies,
+        minMatchesForLeaderboard = minLeaderboard,
+        weightedSmoothingK = smoothingK,
+      )
+    }
+
   val uiState: StateFlow<BoardLogUiState> =
-    combine(activeLedgerDataFlow, repository.minMatchesForTrophiesFlow, transient) {
+    combine(activeLedgerDataFlow, statsParametersFlow, transient) {
         core,
-        minThreshold,
+        statsParams,
         ui ->
-        val playerStats = StatsEngine.computePlayerStats(core.players, core.matches)
+        val playerStats =
+          StatsEngine.computePlayerStats(
+            core.players,
+            core.matches,
+            weightedSmoothingK = statsParams.weightedSmoothingK,
+          )
         val gameStats = StatsEngine.computeGameFrequency(core.games, core.matches)
         val dustyShelf = StatsEngine.computeDustyShelfGames(gameStats, limit = 5)
         val evenings = StatsEngine.computeEvenings(core.matches)
         val trophies =
-          StatsEngine.computeTrophies(playerStats, core.matches, minThreshold)
+          StatsEngine.computeTrophies(playerStats, core.matches, statsParams.minMatchesForTrophies)
 
         val resolvedAId =
           ui.h2hPlayerAId?.takeIf { id -> core.players.any { it.id == id } }
@@ -218,7 +244,9 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
             ui.eveningFilterPlayerIds.filterTo(HashSet()) { id -> core.players.any { it.id == id } },
           excelHistory = activeExcel,
           excelSyncStatus = excelSyncStatus,
-          minMatchesForTrophies = minThreshold,
+          minMatchesForTrophies = statsParams.minMatchesForTrophies,
+          minMatchesForLeaderboard = statsParams.minMatchesForLeaderboard,
+          weightedSmoothingK = statsParams.weightedSmoothingK,
           pendingImportPreview = ui.pendingImportPreview,
           pendingImportUri = ui.pendingImportUri,
           pendingImportCreatesNewLedger = ui.pendingImportCreatesNewLedger,
@@ -536,6 +564,14 @@ class BoardLogViewModel(application: Application) : AndroidViewModel(application
 
   fun setMinMatchesForTrophies(value: Int) {
     viewModelScope.launch { repository.setMinMatchesForTrophies(value) }
+  }
+
+  fun setMinMatchesForLeaderboard(value: Int) {
+    viewModelScope.launch { repository.setMinMatchesForLeaderboard(value) }
+  }
+
+  fun setWeightedSmoothingK(value: Int) {
+    viewModelScope.launch { repository.setWeightedSmoothingK(value) }
   }
 
   fun selectHeadToHeadPlayers(playerAId: Long, playerBId: Long) {

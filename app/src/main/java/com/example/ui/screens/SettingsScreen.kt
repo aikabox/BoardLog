@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -36,6 +37,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -81,6 +83,8 @@ fun SettingsScreen(
   onExportExcel: () -> Unit,
   onImportExcel: () -> Unit,
   onChangeMinMatches: (Int) -> Unit,
+  onChangeMinMatchesLeaderboard: (Int) -> Unit,
+  onChangeWeightedSmoothingK: (Int) -> Unit,
   onCheckForUpdates: () -> Unit,
   onDownloadUpdate: (GitHubReleaseInfo, onReadyToInstall: (File) -> Unit) -> Unit,
   onCancelUpdateDownload: (GitHubReleaseInfo) -> Unit,
@@ -94,6 +98,7 @@ fun SettingsScreen(
   val context = LocalContext.current
   var pendingInstallFile by remember { mutableStateOf<File?>(null) }
   var showInstallPermissionDialog by remember { mutableStateOf(false) }
+  var showSmoothingInfoDialog by remember { mutableStateOf(false) }
 
   fun launchApkInstaller(apkFile: File) {
     runCatching {
@@ -232,48 +237,63 @@ fun SettingsScreen(
         }
       }
 
-      // Trophy settings
+      // Statistics & Leaderboard settings
       item {
         Card(
           colors = CardDefaults.cardColors(containerColor = SlateSurface),
           border = BorderStroke(1.dp, OutlineSubtle),
           shape = MaterialTheme.shapes.medium,
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().testTag("settings_stats_card"),
         ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+          Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text("Soglia minima trofei", style = MaterialTheme.typography.titleMedium)
-              Spacer(modifier = Modifier.height(2.dp))
-              Text(
-                text = "Partite minime per assegnare Cecchino, Sfigato e Sopra la Media",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              IconButton(
-                onClick = { onChangeMinMatches((uiState.minMatchesForTrophies - 1).coerceAtLeast(1)) },
-                enabled = uiState.minMatchesForTrophies > 1,
-              ) {
-                Icon(Icons.Filled.Remove, contentDescription = "Diminuisci")
-              }
-              Text(
-                text = uiState.minMatchesForTrophies.toString(),
-                style = MaterialTheme.typography.titleLarge.copy(fontFamily = MonoFontFamily),
-                color = AmberGold,
-                modifier = Modifier.padding(horizontal = 6.dp),
-              )
-              IconButton(
-                onClick = { onChangeMinMatches((uiState.minMatchesForTrophies + 1).coerceAtMost(15)) },
-                enabled = uiState.minMatchesForTrophies < 15,
-              ) {
-                Icon(Icons.Filled.Add, contentDescription = "Aumenta")
-              }
-            }
+            Text(
+              text = "Statistiche e Classifica",
+              style = MaterialTheme.typography.titleMedium,
+              color = AmberGold,
+            )
+
+            StepperSettingRow(
+              title = "Soglia minima trofei",
+              subtitle = "Partite minime per assegnare Cecchino, Sfigato e Sopra la Media",
+              value = uiState.minMatchesForTrophies,
+              minValue = 1,
+              maxValue = 15,
+              testTagPrefix = "min_trophies",
+              onValueChange = onChangeMinMatches,
+            )
+
+            HorizontalDivider(color = OutlineSubtle)
+
+            StepperSettingRow(
+              title = "Soglia qualifica classifica",
+              subtitle = "Partite minime per la classifica principale (altrimenti In qualifica)",
+              value = uiState.minMatchesForLeaderboard,
+              minValue = 1,
+              maxValue = 15,
+              testTagPrefix = "min_leaderboard",
+              onValueChange = onChangeMinMatchesLeaderboard,
+            )
+
+            HorizontalDivider(color = OutlineSubtle)
+
+            StepperSettingRow(
+              title = "Smorzamento indice pesato (k)",
+              subtitle =
+                if (uiState.weightedSmoothingK == 0) {
+                  "Disattivato: usa il rapporto puro vittorie reali / attese"
+                } else {
+                  "Frena i picchi con poche partite (applicato a tutti i giocatori)"
+                },
+              value = uiState.weightedSmoothingK,
+              minValue = 0,
+              maxValue = 10,
+              testTagPrefix = "smoothing_k",
+              onInfoClick = { showSmoothingInfoDialog = true },
+              onValueChange = onChangeWeightedSmoothingK,
+            )
           }
         }
       }
@@ -304,6 +324,48 @@ fun SettingsScreen(
     }
   }
 
+  if (showSmoothingInfoDialog) {
+    AlertDialog(
+      onDismissRequest = { showSmoothingInfoDialog = false },
+      containerColor = SlateSurface,
+      title = { Text("Cos'è il parametro k?") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text =
+              "k è lo smorzamento bayesiano dell'indice pesato: aggiunge k \"vittorie medie virtuali\" sia sopra che sotto la frazione.",
+            style = MaterialTheme.typography.bodyMedium,
+          )
+          Text(
+            text = "Indice = (vittorie reali + k) ÷ (vittorie attese + k)",
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFontFamily),
+            color = AmberGold,
+          )
+          Text(
+            text =
+              "Esempio con k = 2:\n• Chi vince 1/1 in 4 giocatori scende da 4,00x a 1,33x.\n• Chi vince 15/40 in 4 giocatori è a 1,42x e resta davanti.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text =
+              "Il valore 1,00x continua a significare \"esattamente nella media\". Impostando k = 0 lo smorzamento si disattiva.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = { showSmoothingInfoDialog = false },
+          colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = OnAmber),
+        ) {
+          Text("Ho capito")
+        }
+      },
+    )
+  }
+
   if (showInstallPermissionDialog) {
     AlertDialog(
       onDismissRequest = { showInstallPermissionDialog = false },
@@ -331,6 +393,75 @@ fun SettingsScreen(
         }
       },
     )
+  }
+}
+
+@Composable
+private fun StepperSettingRow(
+  title: String,
+  subtitle: String,
+  value: Int,
+  minValue: Int,
+  maxValue: Int,
+  testTagPrefix: String,
+  onInfoClick: (() -> Unit)? = null,
+  onValueChange: (Int) -> Unit,
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(modifier = Modifier.weight(1f)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleMedium,
+          modifier = Modifier.weight(1f, fill = false),
+        )
+        if (onInfoClick != null) {
+          IconButton(
+            onClick = onInfoClick,
+            modifier = Modifier.testTag("${testTagPrefix}_info_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+              contentDescription = "Informazioni su $title",
+              tint = AmberGold,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
+      }
+      Spacer(modifier = Modifier.height(2.dp))
+      Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      IconButton(
+        onClick = { onValueChange((value - 1).coerceAtLeast(minValue)) },
+        enabled = value > minValue,
+        modifier = Modifier.testTag("${testTagPrefix}_minus_button"),
+      ) {
+        Icon(Icons.Filled.Remove, contentDescription = "Diminuisci $title")
+      }
+      Text(
+        text = value.toString(),
+        style = MaterialTheme.typography.titleLarge.copy(fontFamily = MonoFontFamily),
+        color = AmberGold,
+        modifier = Modifier.padding(horizontal = 4.dp),
+      )
+      IconButton(
+        onClick = { onValueChange((value + 1).coerceAtMost(maxValue)) },
+        enabled = value < maxValue,
+        modifier = Modifier.testTag("${testTagPrefix}_plus_button"),
+      ) {
+        Icon(Icons.Filled.Add, contentDescription = "Aumenta $title")
+      }
+    }
   }
 }
 

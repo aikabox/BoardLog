@@ -114,6 +114,8 @@ fun StatsScreen(
         LeaderboardTab(
           playerStats = uiState.playerStats,
           trophies = uiState.trophies,
+          minMatchesForLeaderboard = uiState.minMatchesForLeaderboard,
+          weightedSmoothingK = uiState.weightedSmoothingK,
           onOpenEveningsFiltered = onOpenEveningsFiltered,
         )
       1 ->
@@ -137,6 +139,8 @@ fun StatsScreen(
 private fun LeaderboardTab(
   playerStats: List<PlayerStats>,
   trophies: List<TrophyAward>,
+  minMatchesForLeaderboard: Int,
+  weightedSmoothingK: Int,
   onOpenEveningsFiltered: (Long, Long) -> Unit,
 ) {
   var sortByWeighted by remember { mutableStateOf(false) }
@@ -170,35 +174,55 @@ private fun LeaderboardTab(
       }
     }
 
+  val (qualified, qualifying) =
+    remember(sorted, minMatchesForLeaderboard) {
+      sorted.partition { it.matchesPlayed >= minMatchesForLeaderboard }
+    }
+
   LazyColumn(
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
     modifier = Modifier.fillMaxSize(),
   ) {
     item {
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        FilterChip(
-          selected = !sortByWeighted,
-          onClick = { sortByWeighted = false },
-          label = { Text("Ordina per % Vittorie") },
-          colors =
-            FilterChipDefaults.filterChipColors(
-              selectedContainerColor = AmberContainer,
-              selectedLabelColor = AmberGold,
-            ),
-        )
-        FilterChip(
-          selected = sortByWeighted,
-          onClick = { sortByWeighted = true },
-          label = { Text("Ordina per Indice Pesato") },
-          colors =
-            FilterChipDefaults.filterChipColors(
-              selectedContainerColor = EmeraldContainer,
-              selectedLabelColor = EmeraldSync,
-            ),
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          FilterChip(
+            selected = !sortByWeighted,
+            onClick = { sortByWeighted = false },
+            label = { Text("Ordina per % Vittorie") },
+            colors =
+              FilterChipDefaults.filterChipColors(
+                selectedContainerColor = AmberContainer,
+                selectedLabelColor = AmberGold,
+              ),
+          )
+          FilterChip(
+            selected = sortByWeighted,
+            onClick = { sortByWeighted = true },
+            label = { Text("Ordina per Indice Pesato") },
+            colors =
+              FilterChipDefaults.filterChipColors(
+                selectedContainerColor = EmeraldContainer,
+                selectedLabelColor = EmeraldSync,
+              ),
+          )
+        }
+        val paramsCaption =
+          buildString {
+            append("Qualifica: ≥$minMatchesForLeaderboard partite")
+            if (weightedSmoothingK > 0) {
+              append(" • Smorzamento k=$weightedSmoothingK")
+            }
+          }
+        Text(
+          text = paramsCaption,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(horizontal = 2.dp),
         )
       }
     }
@@ -208,14 +232,43 @@ private fun LeaderboardTab(
         EmptyStatsCard("Nessun giocatore con partite registrate.")
       }
     } else {
-      itemsIndexed(sorted, key = { _, p -> p.playerId }) { index, stat ->
-        val playerTrophies = trophiesByPlayerName[stat.playerName].orEmpty()
-        PlayerLeaderboardCard(
-          rank = index + 1,
-          stat = stat,
-          playerTrophies = playerTrophies,
-          onClick = { selectedPlayerId = stat.playerId },
-        )
+      if (qualified.isNotEmpty()) {
+        itemsIndexed(qualified, key = { _, p -> p.playerId }) { index, stat ->
+          val playerTrophies = trophiesByPlayerName[stat.playerName].orEmpty()
+          PlayerLeaderboardCard(
+            rank = index + 1,
+            stat = stat,
+            playerTrophies = playerTrophies,
+            isQualifying = false,
+            onClick = { selectedPlayerId = stat.playerId },
+          )
+        }
+      }
+
+      if (qualifying.isNotEmpty()) {
+        item(key = "qualifying_section_header") {
+          Text(
+            text =
+              if (qualified.isEmpty()) {
+                "In qualifica (nessun giocatore ha ancora $minMatchesForLeaderboard partite)"
+              } else {
+                "In qualifica (meno di $minMatchesForLeaderboard partite)"
+              },
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = if (qualified.isNotEmpty()) 8.dp else 2.dp),
+          )
+        }
+        items(qualifying, key = { p -> "q_${p.playerId}" }) { stat ->
+          val playerTrophies = trophiesByPlayerName[stat.playerName].orEmpty()
+          PlayerLeaderboardCard(
+            rank = null,
+            stat = stat,
+            playerTrophies = playerTrophies,
+            isQualifying = true,
+            onClick = { selectedPlayerId = stat.playerId },
+          )
+        }
       }
     }
   }
@@ -236,9 +289,10 @@ private fun LeaderboardTab(
 
 @Composable
 private fun PlayerLeaderboardCard(
-  rank: Int,
+  rank: Int?,
   stat: PlayerStats,
   playerTrophies: List<TrophyAward>,
+  isQualifying: Boolean,
   onClick: () -> Unit,
 ) {
   val rankColor =
@@ -253,7 +307,10 @@ private fun PlayerLeaderboardCard(
     if (stat.weightedPerformanceIndex >= 1.0) EmeraldSync else MaterialTheme.colorScheme.onSurfaceVariant
 
   Card(
-    colors = CardDefaults.cardColors(containerColor = SlateSurface),
+    colors =
+      CardDefaults.cardColors(
+        containerColor = if (isQualifying) SlateSurface.copy(alpha = 0.72f) else SlateSurface
+      ),
     border = BorderStroke(1.dp, OutlineSubtle),
     shape = MaterialTheme.shapes.medium,
     modifier =
@@ -268,7 +325,7 @@ private fun PlayerLeaderboardCard(
         modifier = Modifier.fillMaxWidth(),
       ) {
         Text(
-          text = "#$rank",
+          text = if (rank != null) "#$rank" else "—",
           style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFontFamily),
           color = rankColor,
           modifier = Modifier.width(34.dp),

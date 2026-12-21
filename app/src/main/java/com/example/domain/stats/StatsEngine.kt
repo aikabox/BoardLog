@@ -18,6 +18,7 @@ object StatsEngine {
   fun computePlayerStats(
     players: List<PlayerSummary>,
     matches: List<MatchDetail>,
+    weightedSmoothingK: Int = 0,
   ): List<PlayerStats> {
     if (players.isEmpty()) return emptyList()
 
@@ -56,8 +57,13 @@ object StatsEngine {
       .map { acc ->
         val winRate =
           if (acc.matchesPlayed > 0) (acc.wins.toDouble() / acc.matchesPlayed) * 100.0 else 0.0
+        val smoothing = weightedSmoothingK.coerceAtLeast(0).toDouble()
         val perfIndex =
-          if (acc.weightedExpected > 0.0) acc.weightedActual / acc.weightedExpected else 0.0
+          if (acc.matchesPlayed > 0 && (acc.weightedExpected + smoothing) > 0.0) {
+            (acc.weightedActual + smoothing) / (acc.weightedExpected + smoothing)
+          } else {
+            0.0
+          }
         val gameBreakdown =
           acc.gameCounts.entries
             .map { (gameName, played) ->

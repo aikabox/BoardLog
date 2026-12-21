@@ -244,6 +244,8 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
               importPicker.launch(xlsxMimeTypes)
             },
             onChangeMinMatches = { viewModel.setMinMatchesForTrophies(it) },
+            onChangeMinMatchesLeaderboard = { viewModel.setMinMatchesForLeaderboard(it) },
+            onChangeWeightedSmoothingK = { viewModel.setWeightedSmoothingK(it) },
             onCheckForUpdates = { viewModel.checkForUpdates() },
             onDownloadUpdate = { release, onReady -> viewModel.downloadUpdate(release, onReady) },
             onCancelUpdateDownload = { release -> viewModel.cancelUpdateDownload(release) },

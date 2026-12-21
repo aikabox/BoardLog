@@ -39,6 +39,8 @@ class BoardLogRepository(
 ) {
   val activeLedgerIdFlow: Flow<Long?> = preferences.activeLedgerIdFlow
   val minMatchesForTrophiesFlow: Flow<Int> = preferences.minMatchesForTrophiesFlow
+  val minMatchesForLeaderboardFlow: Flow<Int> = preferences.minMatchesForLeaderboardFlow
+  val weightedSmoothingKFlow: Flow<Int> = preferences.weightedSmoothingKFlow
 
   val ledgersFlow: Flow<List<LedgerSummary>> =
     dao.observeLedgersWithStats().map { rows ->
@@ -340,6 +342,14 @@ class BoardLogRepository(
     preferences.setMinMatchesForTrophies(value)
   }
 
+  suspend fun setMinMatchesForLeaderboard(value: Int) {
+    preferences.setMinMatchesForLeaderboard(value)
+  }
+
+  suspend fun setWeightedSmoothingK(value: Int) {
+    preferences.setWeightedSmoothingK(value)
+  }
+
   suspend fun saveMatch(
     ledgerId: Long,
     existingMatchId: Long?,
@@ -543,7 +553,13 @@ class BoardLogRepository(
 
   private suspend fun writeDatabaseToUri(ledgerId: Long, uri: Uri): String {
     val snapshot = loadSnapshotForExcelAndSync(ledgerId)
-    val stats = StatsEngine.computePlayerStats(snapshot.playerSummaries, snapshot.matchDetails)
+    val smoothingK = preferences.getWeightedSmoothingKOnce()
+    val stats =
+      StatsEngine.computePlayerStats(
+        snapshot.playerSummaries,
+        snapshot.matchDetails,
+        weightedSmoothingK = smoothingK,
+      )
 
     val buffer = ByteArrayOutputStream()
     XlsxEngine.write(buffer, snapshot.excelRows, stats)

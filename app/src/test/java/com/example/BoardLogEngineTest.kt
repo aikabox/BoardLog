@@ -498,4 +498,71 @@ class BoardLogEngineTest {
       CodeRenumberEngine.planMoveEvening(existing, "S002", MoveEveningTarget.Before("S003")).isEmpty()
     )
   }
+
+  @Test
+  fun `bayesian smoothing k damps small sample spikes while preserving zero for unplayed players`() {
+    val newbie = PlayerSummary(1L, "Novizio")
+    val veteran = PlayerSummary(2L, "Veterano")
+    val p3 = PlayerSummary(3L, "P3")
+    val p4 = PlayerSummary(4L, "P4")
+    val unused = PlayerSummary(5L, "MaiGiocato")
+
+    val matches = mutableListOf<MatchDetail>()
+    // Novizio: 1 win in 1 four-player match (actual=1.0, expected=0.25)
+    matches.add(
+      MatchDetail(
+        1L,
+        "P0001",
+        "S001",
+        1L,
+        "Catan",
+        null,
+        1,
+        listOf(
+          MatchParticipantDetail(1L, "Novizio", true),
+          MatchParticipantDetail(2L, "Veterano", false),
+          MatchParticipantDetail(3L, "P3", false),
+          MatchParticipantDetail(4L, "P4", false),
+        ),
+      )
+    )
+    // Veterano: 15 more wins across 39 more four-player matches (total: 15 wins / 40 matches, expected=10.0)
+    for (i in 2..40) {
+      val vetWon = i <= 16
+      matches.add(
+        MatchDetail(
+          i.toLong(),
+          "P%04d".format(i),
+          "S002",
+          1L,
+          "Catan",
+          null,
+          i,
+          listOf(
+            MatchParticipantDetail(2L, "Veterano", vetWon),
+            MatchParticipantDetail(3L, "P3", !vetWon),
+            MatchParticipantDetail(4L, "P4", false),
+            MatchParticipantDetail(10L, "Ospite", false),
+          ),
+        )
+      )
+    }
+
+    val players = listOf(newbie, veteran, p3, p4, unused)
+
+    // Without smoothing (k=0): Novizio = 4.00x > Veterano = 1.50x
+    val raw = StatsEngine.computePlayerStats(players, matches, weightedSmoothingK = 0)
+    assertEquals(4.0, raw.first { it.playerName == "Novizio" }.weightedPerformanceIndex, 0.001)
+    assertEquals(1.5, raw.first { it.playerName == "Veterano" }.weightedPerformanceIndex, 0.001)
+    assertEquals(0.0, raw.first { it.playerName == "MaiGiocato" }.weightedPerformanceIndex, 0.001)
+
+    // With Bayesian smoothing (k=2): Novizio = (1+2)/(0.25+2)=1.333x < Veterano = (15+2)/(10+2)=1.417x
+    val smoothed = StatsEngine.computePlayerStats(players, matches, weightedSmoothingK = 2)
+    val newbieIdx = smoothed.first { it.playerName == "Novizio" }.weightedPerformanceIndex
+    val vetIdx = smoothed.first { it.playerName == "Veterano" }.weightedPerformanceIndex
+    assertEquals(3.0 / 2.25, newbieIdx, 0.001)
+    assertEquals(17.0 / 12.0, vetIdx, 0.001)
+    assertTrue(vetIdx > newbieIdx)
+    assertEquals(0.0, smoothed.first { it.playerName == "MaiGiocato" }.weightedPerformanceIndex, 0.001)
+  }
 }

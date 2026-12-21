@@ -27,6 +27,8 @@ class BoardLogPreferences(private val context: Context) {
     val LAST_SYNC_HASH = stringPreferencesKey("last_sync_content_hash")
     val LAST_SYNC_MS = longPreferencesKey("last_sync_epoch_ms")
     val MIN_MATCHES_TROPHIES = intPreferencesKey("min_matches_trophies")
+    val MIN_MATCHES_LEADERBOARD = intPreferencesKey("min_matches_leaderboard")
+    val WEIGHTED_SMOOTHING_K = intPreferencesKey("weighted_smoothing_k")
     val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
   }
 
@@ -36,7 +38,15 @@ class BoardLogPreferences(private val context: Context) {
   val minMatchesForTrophiesFlow: Flow<Int> =
     context.dataStore.data.map { prefs -> (prefs[Keys.MIN_MATCHES_TROPHIES] ?: 3).coerceIn(1, 15) }
 
+  val minMatchesForLeaderboardFlow: Flow<Int> =
+    context.dataStore.data.map { prefs -> (prefs[Keys.MIN_MATCHES_LEADERBOARD] ?: 3).coerceIn(1, 15) }
+
+  val weightedSmoothingKFlow: Flow<Int> =
+    context.dataStore.data.map { prefs -> (prefs[Keys.WEIGHTED_SMOOTHING_K] ?: 2).coerceIn(0, 10) }
+
   suspend fun getActiveLedgerIdOnce(): Long? = activeLedgerIdFlow.first()
+
+  suspend fun getWeightedSmoothingKOnce(): Int = weightedSmoothingKFlow.first()
 
   suspend fun setActiveLedgerId(ledgerId: Long?) {
     context.dataStore.edit { prefs ->
@@ -76,6 +86,16 @@ class BoardLogPreferences(private val context: Context) {
 
   suspend fun setMinMatchesForTrophies(minMatches: Int) {
     context.dataStore.edit { prefs -> prefs[Keys.MIN_MATCHES_TROPHIES] = minMatches.coerceIn(1, 15) }
+  }
+
+  suspend fun setMinMatchesForLeaderboard(minMatches: Int) {
+    context.dataStore.edit { prefs ->
+      prefs[Keys.MIN_MATCHES_LEADERBOARD] = minMatches.coerceIn(1, 15)
+    }
+  }
+
+  suspend fun setWeightedSmoothingK(k: Int) {
+    context.dataStore.edit { prefs -> prefs[Keys.WEIGHTED_SMOOTHING_K] = k.coerceIn(0, 10) }
   }
 
   suspend fun getLastUpdateCheckMsOnce(): Long =
