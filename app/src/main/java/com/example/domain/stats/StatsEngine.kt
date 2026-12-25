@@ -220,7 +220,11 @@ object StatsEngine {
 
         val maxWins = winsByPlayer.values.maxOrNull() ?: 0
         val topWinners =
-          if (maxWins > 0) winsByPlayer.filterValues { it == maxWins } else emptyMap()
+          if (sortedMatches.size >= 2 && maxWins > 0) {
+            winsByPlayer.filterValues { it == maxWins }
+          } else {
+            emptyMap()
+          }
         val uniqueMvp = if (topWinners.size == 1) topWinners.entries.first() else null
 
         EveningSummary(

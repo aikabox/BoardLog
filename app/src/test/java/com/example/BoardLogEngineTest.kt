@@ -565,4 +565,38 @@ class BoardLogEngineTest {
     assertTrue(vetIdx > newbieIdx)
     assertEquals(0.0, smoothed.first { it.playerName == "MaiGiocato" }.weightedPerformanceIndex, 0.001)
   }
+
+  @Test
+  fun `mvp is disabled for single match evenings`() {
+    val mario = PlayerSummary(1L, "Mario")
+    val luca = PlayerSummary(2L, "Luca")
+    val players = listOf(mario, luca)
+
+    val singleMatchEvening =
+      listOf(
+        MatchDetail(
+          1L,
+          "P0001",
+          "S001",
+          1L,
+          "Catan",
+          null,
+          1,
+          listOf(
+            MatchParticipantDetail(1L, "Mario", true),
+            MatchParticipantDetail(2L, "Luca", false),
+          ),
+        )
+      )
+
+    val eveningsSingle = StatsEngine.computeEvenings(singleMatchEvening)
+    assertEquals(null, eveningsSingle.first().mvpName)
+    assertEquals(0, eveningsSingle.first().mvpWins)
+
+    val statsSingle = StatsEngine.computePlayerStats(players, singleMatchEvening)
+    assertEquals(0, statsSingle.first { it.playerName == "Mario" }.mvpCount)
+
+    val trophiesSingle = StatsEngine.computeTrophies(statsSingle, singleMatchEvening, minMatchesThreshold = 1)
+    assertFalse(trophiesSingle.any { it.type == TrophyType.MVP })
+  }
 }
