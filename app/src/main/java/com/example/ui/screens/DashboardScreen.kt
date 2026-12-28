@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -44,8 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.GameFrequencyStats
-import com.example.domain.model.MatchDetail
-import com.example.ui.components.MatchCard
+import com.example.ui.components.GameDetailSheet
 import com.example.ui.components.NameInputDialog
 import com.example.ui.components.StatMiniCard
 import com.example.ui.theme.AmberContainer
@@ -64,10 +65,10 @@ fun DashboardScreen(
   uiState: BoardLogUiState,
   onOpenLedgerHub: () -> Unit,
   onRenameLedger: (Long, String) -> Unit,
-  onEditMatch: (MatchDetail) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var showRenameLedgerDialog by remember { mutableStateOf(false) }
+  var selectedGame by remember { mutableStateOf<GameFrequencyStats?>(null) }
 
   LazyColumn(
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
@@ -194,71 +195,8 @@ fun DashboardScreen(
       }
     }
 
-    // Top Games Bar Chart (Canvas)
-    val playedGames: List<GameFrequencyStats> = uiState.gameStats.filter { it.matchCount > 0 }.take(5)
-    if (playedGames.isNotEmpty()) {
-      item {
-        val maxCount = playedGames.maxOf { it.matchCount }.coerceAtLeast(1)
-        Card(
-          colors = CardDefaults.cardColors(containerColor = SlateSurface),
-          border = BorderStroke(1.dp, OutlineSubtle),
-          shape = MaterialTheme.shapes.medium,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-              text = "Giochi più frequenti",
-              style = MaterialTheme.typography.titleMedium,
-            )
-            playedGames.forEach { game ->
-              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  modifier = Modifier.fillMaxWidth(),
-                ) {
-                  Text(
-                    text = game.gameName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                  )
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Text(
-                    text =
-                      "${game.matchCount} (${String.format(Locale.ITALIAN, "%.0f%%", game.sharePercent)})",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                    color = AmberGold,
-                  )
-                }
-                val ratio = (game.matchCount.toFloat() / maxCount.toFloat()).coerceIn(0.05f, 1f)
-                Canvas(modifier = Modifier.fillMaxWidth().height(8.dp)) {
-                  drawRoundRect(
-                    color = SlateSurfaceElevated,
-                    cornerRadius = CornerRadius(8f, 8f),
-                    size = size,
-                  )
-                  drawRoundRect(
-                    color = AmberGold,
-                    cornerRadius = CornerRadius(8f, 8f),
-                    size = Size(width = size.width * ratio, height = size.height),
-                  )
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
-    item {
-      Text(
-        text = if (uiState.matches.isEmpty()) "Nessuna partita ancora" else "Partite nel registro",
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(top = 4.dp),
-      )
-    }
-
+    // All played games sorted descending by match count (clickable for win ranking)
+    val playedGames: List<GameFrequencyStats> = uiState.gameStats.filter { it.matchCount > 0 }
     if (uiState.matches.isEmpty()) {
       item {
         Card(
@@ -282,11 +220,97 @@ fun DashboardScreen(
           }
         }
       }
-    } else {
-      items(uiState.matches.take(25), key = { it.id }) { match ->
-        MatchCard(match = match, onClick = { onEditMatch(match) })
+    } else if (playedGames.isNotEmpty()) {
+      item {
+        val maxCount = playedGames.maxOf { it.matchCount }.coerceAtLeast(1)
+        Card(
+          colors = CardDefaults.cardColors(containerColor = SlateSurface),
+          border = BorderStroke(1.dp, OutlineSubtle),
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier.fillMaxWidth().testTag("home_games_card"),
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = "Giochi",
+                style = MaterialTheme.typography.titleMedium,
+              )
+              Text(
+                text = "Tocca per la classifica",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            playedGames.forEach { game ->
+              Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable { selectedGame = game }
+                    .padding(vertical = 4.dp)
+                    .testTag("home_game_row_${game.gameId}"),
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Text(
+                    text = game.gameName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text =
+                      "${game.matchCount} (${String.format(Locale.ITALIAN, "%.0f%%", game.sharePercent)})",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                    color = AmberGold,
+                  )
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Apri classifica ${game.gameName}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+                val ratio = (game.matchCount.toFloat() / maxCount.toFloat()).coerceIn(0.05f, 1f)
+                Canvas(modifier = Modifier.fillMaxWidth().height(8.dp)) {
+                  drawRoundRect(
+                    color = SlateSurfaceElevated,
+                    cornerRadius = CornerRadius(8f, 8f),
+                    size = size,
+                  )
+                  drawRoundRect(
+                    color = AmberGold,
+                    cornerRadius = CornerRadius(8f, 8f),
+                    size = Size(width = size.width * ratio, height = size.height),
+                  )
+                }
+              }
+            }
+          }
+        }
       }
     }
+  }
+
+  selectedGame?.let { game ->
+    val freshGame = uiState.gameStats.firstOrNull { it.gameId == game.gameId } ?: game
+    GameDetailSheet(
+      game = freshGame,
+      matches = uiState.matches,
+      players = uiState.players,
+      onDismiss = { selectedGame = null },
+    )
   }
 
   val activeLedger = uiState.activeLedger

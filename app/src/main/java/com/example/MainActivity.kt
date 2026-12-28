@@ -472,11 +472,6 @@ fun BoardLogApp(viewModel: BoardLogViewModel = viewModel()) {
                       uiState = uiState,
                       onOpenLedgerHub = { viewModel.openLedgerHub() },
                       onRenameLedger = { id, newName -> viewModel.renameLedger(id, newName) },
-                      onEditMatch = { match ->
-                        editingMatch = match
-                        initialEveningTarget = null
-                        isMatchEditorOpen = true
-                      },
                     )
                   }
                   composable(Routes.STATS) {

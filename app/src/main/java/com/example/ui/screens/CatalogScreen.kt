@@ -59,6 +59,7 @@ import com.example.domain.model.GameFrequencyStats
 import com.example.domain.model.GameSummary
 import com.example.domain.model.PlayerStats
 import com.example.domain.model.PlayerSummary
+import com.example.ui.components.GameDetailSheet
 import com.example.ui.components.InitialDot
 import com.example.ui.components.LedgerSubtitleBar
 import com.example.ui.components.NameInputDialog
@@ -89,6 +90,7 @@ fun CatalogScreen(
   var showAddGame by remember { mutableStateOf(false) }
   var showAddPlayer by remember { mutableStateOf(false) }
   var renamingGame by remember { mutableStateOf<GameSummary?>(null) }
+  var selectedGame by remember { mutableStateOf<GameFrequencyStats?>(null) }
   var renamingPlayer by remember { mutableStateOf<PlayerSummary?>(null) }
   var coloringPlayer by remember { mutableStateOf<PlayerSummary?>(null) }
 
@@ -201,6 +203,7 @@ fun CatalogScreen(
         items(uiState.gameStats, key = { it.gameId }) { game ->
           GameCatalogCard(
             stat = game,
+            onClick = { if (game.matchCount > 0) selectedGame = game },
             onRename = { renamingGame = GameSummary(game.gameId, game.gameName) },
           )
         }
@@ -300,15 +303,31 @@ fun CatalogScreen(
       onDismiss = { coloringPlayer = null },
     )
   }
+  selectedGame?.let { game ->
+    val freshGame = uiState.gameStats.firstOrNull { it.gameId == game.gameId } ?: game
+    GameDetailSheet(
+      game = freshGame,
+      matches = uiState.matches,
+      players = uiState.players,
+      onDismiss = { selectedGame = null },
+    )
+  }
 }
 
 @Composable
-private fun GameCatalogCard(stat: GameFrequencyStats, onRename: () -> Unit) {
+private fun GameCatalogCard(
+  stat: GameFrequencyStats,
+  onClick: () -> Unit,
+  onRename: () -> Unit,
+) {
   Card(
     colors = CardDefaults.cardColors(containerColor = SlateSurface),
     border = BorderStroke(1.dp, OutlineSubtle),
     shape = MaterialTheme.shapes.medium,
-    modifier = Modifier.fillMaxWidth(),
+    modifier =
+      Modifier.fillMaxWidth()
+        .clip(MaterialTheme.shapes.medium)
+        .then(if (stat.matchCount > 0) Modifier.clickable(onClick = onClick) else Modifier),
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,

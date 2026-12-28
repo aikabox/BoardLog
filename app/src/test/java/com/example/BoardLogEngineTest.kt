@@ -599,4 +599,44 @@ class BoardLogEngineTest {
     val trophiesSingle = StatsEngine.computeTrophies(statsSingle, singleMatchEvening, minMatchesThreshold = 1)
     assertFalse(trophiesSingle.any { it.type == TrophyType.MVP })
   }
+
+  @Test
+  fun `top winner requires unique leader and game standings sort by wins descending`() {
+    val games = listOf(GameSummary(1L, "Azul"), GameSummary(2L, "Splendor"))
+    val players =
+      listOf(
+        PlayerSummary(1L, "Alice", "#111111"),
+        PlayerSummary(2L, "Bruno", "#222222"),
+        PlayerSummary(3L, "Carla", "#333333"),
+      )
+    val matches =
+      listOf(
+        // Azul: 2 matches, Alice 1V, Bruno 1V -> tie! topWinnerName must be null
+        MatchDetail(1L, "P0001", "S001", 1L, "Azul", null, 1,
+          listOf(MatchParticipantDetail(1L, "Alice", true), MatchParticipantDetail(2L, "Bruno", false))),
+        MatchDetail(2L, "P0002", "S001", 1L, "Azul", null, 2,
+          listOf(MatchParticipantDetail(1L, "Alice", false), MatchParticipantDetail(2L, "Bruno", true))),
+        // Splendor: 3 matches, Carla 2V/2G, Bruno 1V/3G, Alice 0V/3G -> unique top winner Carla (2V)
+        MatchDetail(3L, "P0003", "S002", 2L, "Splendor", null, 3,
+          listOf(MatchParticipantDetail(1L, "Alice", false), MatchParticipantDetail(2L, "Bruno", true))),
+        MatchDetail(4L, "P0004", "S002", 2L, "Splendor", null, 4,
+          listOf(MatchParticipantDetail(1L, "Alice", false), MatchParticipantDetail(2L, "Bruno", false), MatchParticipantDetail(3L, "Carla", true))),
+        MatchDetail(5L, "P0005", "S002", 2L, "Splendor", null, 5,
+          listOf(MatchParticipantDetail(1L, "Alice", false), MatchParticipantDetail(2L, "Bruno", false), MatchParticipantDetail(3L, "Carla", true))),
+      )
+
+    val freq = StatsEngine.computeGameFrequency(games, matches)
+    val azul = freq.first { it.gameName == "Azul" }
+    val splendor = freq.first { it.gameName == "Splendor" }
+
+    assertEquals(null, azul.topWinnerName)
+    assertEquals(0, azul.topWinnerWins)
+    assertEquals("Carla", splendor.topWinnerName)
+    assertEquals(2, splendor.topWinnerWins)
+
+    val standings = StatsEngine.computeGameStandings(2L, matches, players)
+    assertEquals(listOf("Carla", "Bruno", "Alice"), standings.map { it.playerName })
+    assertEquals(listOf(2, 1, 0), standings.map { it.wins })
+    assertEquals(listOf(2, 3, 3), standings.map { it.matchesPlayed })
+  }
 }

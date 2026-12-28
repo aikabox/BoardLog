@@ -2,6 +2,7 @@ package com.example.domain.stats
 
 import com.example.domain.model.EveningSummary
 import com.example.domain.model.GameFrequencyStats
+import com.example.domain.model.GamePlayerStanding
 import com.example.domain.model.GameSummary
 import com.example.domain.model.HeadToHeadStats
 import com.example.domain.model.MatchDetail
@@ -135,13 +136,10 @@ object StatsEngine {
             }
           }
         }
-        val topWinner =
-          winCounts.entries
-            .sortedWith(
-              compareByDescending<Map.Entry<String, Int>> { it.value }
-                .thenBy { it.key.lowercase(Locale.ROOT) }
-            )
-            .firstOrNull()
+        val maxWins = winCounts.values.maxOrNull() ?: 0
+        val topWinners =
+          if (maxWins > 0) winCounts.filterValues { it == maxWins } else emptyMap()
+        val uniqueTopWinner = if (topWinners.size == 1) topWinners.entries.first() else null
 
         val lastPlayedMatch =
           gameMatches.maxWithOrNull(
@@ -169,8 +167,8 @@ object StatsEngine {
           sharePercent = share,
           avgPlayers = avgPlayers,
           distinctPlayers = playerSet.size,
-          topWinnerName = topWinner?.key,
-          topWinnerWins = topWinner?.value ?: 0,
+          topWinnerName = uniqueTopWinner?.key,
+          topWinnerWins = uniqueTopWinner?.value ?: 0,
           lastPlayedEveningCode = lastPlayedMatch?.eveningCode,
           lastPlayedEveningOrder = lastEveningOrder,
           lastPlayedMatchOrder = lastPlayedMatch?.numericOrder ?: -1,
@@ -179,6 +177,51 @@ object StatsEngine {
       .sortedWith(
         compareByDescending<GameFrequencyStats> { it.matchCount }
           .thenBy { it.gameName.lowercase(Locale.ROOT) }
+      )
+  }
+
+  fun computeGameStandings(
+    gameId: Long,
+    matches: List<MatchDetail>,
+    players: List<PlayerSummary>,
+  ): List<GamePlayerStanding> {
+    val gameMatches = matches.filter { it.gameId == gameId }
+    if (gameMatches.isEmpty()) return emptyList()
+
+    val colorsById = players.associate { it.id to it.colorHex }
+    val namesById = HashMap<Long, String>()
+    val playedById = HashMap<Long, Int>()
+    val winsById = HashMap<Long, Int>()
+
+    for (m in gameMatches) {
+      for (p in m.participants) {
+        namesById[p.playerId] = p.playerName
+        playedById[p.playerId] = (playedById[p.playerId] ?: 0) + 1
+        if (p.won) {
+          winsById[p.playerId] = (winsById[p.playerId] ?: 0) + 1
+        }
+      }
+    }
+
+    return playedById.keys
+      .map { id ->
+        val played = playedById[id] ?: 0
+        val wins = winsById[id] ?: 0
+        val rate = if (played > 0) (wins.toDouble() / played.toDouble()) * 100.0 else 0.0
+        GamePlayerStanding(
+          playerId = id,
+          playerName = namesById[id].orEmpty(),
+          colorHex = colorsById[id],
+          wins = wins,
+          matchesPlayed = played,
+          winRatePercent = rate,
+        )
+      }
+      .sortedWith(
+        compareByDescending<GamePlayerStanding> { it.wins }
+          .thenByDescending { it.winRatePercent }
+          .thenByDescending { it.matchesPlayed }
+          .thenBy { it.playerName.lowercase(Locale.ROOT) }
       )
   }
 

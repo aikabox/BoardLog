@@ -128,6 +128,15 @@ data class GameFrequencyStats(
   val lastPlayedMatchOrder: Int = -1,
 )
 
+data class GamePlayerStanding(
+  val playerId: Long,
+  val playerName: String,
+  val colorHex: String? = null,
+  val wins: Int,
+  val matchesPlayed: Int,
+  val winRatePercent: Double,
+)
+
 data class HeadToHeadStats(
   val playerA: PlayerSummary,
   val playerB: PlayerSummary,
